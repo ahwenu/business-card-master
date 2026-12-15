@@ -1,0 +1,6 @@
+bridge/config.json
+bridge/work/
+Core/BridgeDefaults.swift
+build/
+*.xcodeproj/xcuserdata/
+.DS_Store

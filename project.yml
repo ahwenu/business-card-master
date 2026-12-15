@@ -1,0 +1,173 @@
+name: SaberaHack
+options:
+  bundleIdPrefix: com.ahwenu
+  deploymentTarget:
+    iOS: "18.2"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    DEVELOPMENT_TEAM: 94Z79W6Q43
+    SWIFT_VERSION: "5.10"
+    CODE_SIGN_STYLE: Automatic
+packages:
+  SaberaAppSDK:
+    url: https://github.com/jig-SABERA/sabera-sdk-samples
+    exactVersion: 1.2.1
+targets:
+  Ohisashi:
+    type: application
+    platform: iOS
+    sources:
+      - path: Core
+      - path: Apps/Ohisashi
+    info:
+      path: Apps/Ohisashi/Info.plist
+      properties:
+        CFBundleDisplayName: おひさし
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
+        NSHumanReadableCopyright: "2026 AHWENU'S COFFEE"
+        CFBundleDevelopmentRegion: ja
+        CFBundleLocalizations: [ja]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        LSRequiresIPhoneOS: true
+        NSBluetoothAlwaysUsageDescription: SABERA グラスへの接続に Bluetooth を使用します
+        NSMicrophoneUsageDescription: グラスか iPhone のマイクで声を聞き取るために使用します
+        NSSpeechRecognitionUsageDescription: 話した言葉を文字にして、合言葉や質問を見つけるために使用します
+        NSLocalNetworkUsageDescription: 同じネットワークの Mac で動く Claude ブリッジと通信するために使用します
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        NSAccessorySetupBluetoothServices:
+          - 00005536-0000-1000-8000-00805F9B34FB
+        NSAccessorySetupKitSupports:
+          - Bluetooth
+        UIBackgroundModes:
+          - bluetooth-central
+    dependencies:
+      - package: SaberaAppSDK
+        product: SaberaIOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ahwenu.sabera.ohisashi
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  Kanpe:
+    type: application
+    platform: iOS
+    sources:
+      - path: Core
+      - path: Apps/Kanpe
+    info:
+      path: Apps/Kanpe/Info.plist
+      properties:
+        CFBundleDisplayName: カンペAI
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
+        NSHumanReadableCopyright: "2026 AHWENU'S COFFEE"
+        CFBundleDevelopmentRegion: ja
+        CFBundleLocalizations: [ja]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        LSRequiresIPhoneOS: true
+        NSBluetoothAlwaysUsageDescription: SABERA グラスへの接続に Bluetooth を使用します
+        NSMicrophoneUsageDescription: グラスか iPhone のマイクで声を聞き取るために使用します
+        NSSpeechRecognitionUsageDescription: 話した言葉を文字にして、合言葉や質問を見つけるために使用します
+        NSLocalNetworkUsageDescription: 同じネットワークの Mac で動く Claude ブリッジと通信するために使用します
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        NSAccessorySetupBluetoothServices:
+          - 00005536-0000-1000-8000-00805F9B34FB
+        NSAccessorySetupKitSupports:
+          - Bluetooth
+        UIBackgroundModes:
+          - bluetooth-central
+    dependencies:
+      - package: SaberaAppSDK
+        product: SaberaIOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ahwenu.sabera.kanpe
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  GlanceCode:
+    type: application
+    platform: iOS
+    sources:
+      - path: Core
+      - path: Apps/GlanceCode
+    info:
+      path: Apps/GlanceCode/Info.plist
+      properties:
+        CFBundleDisplayName: グラスコード
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
+        NSHumanReadableCopyright: "2026 AHWENU'S COFFEE"
+        CFBundleDevelopmentRegion: ja
+        CFBundleLocalizations: [ja]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        LSRequiresIPhoneOS: true
+        NSBluetoothAlwaysUsageDescription: SABERA グラスへの接続に Bluetooth を使用します
+        NSMicrophoneUsageDescription: グラスか iPhone のマイクで声を聞き取るために使用します
+        NSSpeechRecognitionUsageDescription: 話した言葉を文字にして、合言葉や質問を見つけるために使用します
+        NSLocalNetworkUsageDescription: 同じネットワークの Mac で動く Claude ブリッジと通信するために使用します
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        NSAccessorySetupBluetoothServices:
+          - 00005536-0000-1000-8000-00805F9B34FB
+        NSAccessorySetupKitSupports:
+          - Bluetooth
+        UIBackgroundModes:
+          - bluetooth-central
+    dependencies:
+      - package: SaberaAppSDK
+        product: SaberaIOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ahwenu.sabera.glancecode
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  Unazuki:
+    type: application
+    platform: iOS
+    sources:
+      - path: Core
+      - path: Apps/Unazuki
+    info:
+      path: Apps/Unazuki/Info.plist
+      properties:
+        CFBundleDisplayName: くびふりラン
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
+        NSHumanReadableCopyright: "2026 AHWENU'S COFFEE"
+        CFBundleDevelopmentRegion: ja
+        CFBundleLocalizations: [ja]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        LSRequiresIPhoneOS: true
+        NSBluetoothAlwaysUsageDescription: SABERA グラスへの接続に Bluetooth を使用します
+        NSMicrophoneUsageDescription: グラスか iPhone のマイクで声を聞き取るために使用します
+        NSSpeechRecognitionUsageDescription: 話した言葉を文字にして、合言葉や質問を見つけるために使用します
+        NSLocalNetworkUsageDescription: 同じネットワークの Mac で動く Claude ブリッジと通信するために使用します
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        NSAccessorySetupBluetoothServices:
+          - 00005536-0000-1000-8000-00805F9B34FB
+        NSAccessorySetupKitSupports:
+          - Bluetooth
+        UIBackgroundModes:
+          - bluetooth-central
+    dependencies:
+      - package: SaberaAppSDK
+        product: SaberaIOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ahwenu.sabera.unazuki
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
