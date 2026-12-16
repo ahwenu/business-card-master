@@ -7,6 +7,7 @@ iPhone の 4 アプリから HTTP で呼ばれ、Mac の Claude Code（claude -p
 エンドポイント（すべて X-Token ヘッダーが必要。/health を除く）
   GET  /health
   POST /ask            {prompt, system?, fast?, web?}            -> {text}
+  POST /vision         {png(base64), prompt, system?}               -> {text}
   POST /x/recent       {handle}                                   -> {text, source}
   POST /person/brief   {person:{...}, mode:"reunion"|"first"}     -> {lines:[...], x:"..."}
   POST /cc/hook        Claude Code のフックから（localhost のみ）
@@ -93,6 +94,42 @@ def run_claude(prompt, system=None, fast=False, web=False, timeout=150):
         raise ClaudeError(msg)
     log(f"claude {model} {time.time() - started:.1f}s web={web}")
     return str(data.get("result", "")).strip()
+
+
+def run_claude_image(png_b64, prompt, system=None, timeout=120):
+    """画像つきで claude -p を動かす（stream-json で画像ブロックを渡す）"""
+    model = CONFIG.get("models", {}).get("normal", "sonnet")
+    msg = {"type": "user", "message": {"role": "user", "content": [
+        {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": png_b64}},
+        {"type": "text", "text": prompt},
+    ]}}
+    cmd = [CLAUDE, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+           "--model", model, "--setting-sources", "project", "--strict-mcp-config", "--tools", "",
+           "--no-session-persistence"]
+    if system:
+        cmd += ["--append-system-prompt", system]
+    started = time.time()
+    try:
+        proc = subprocess.run(cmd, cwd=WORK, input=json.dumps(msg) + "\n", capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise ClaudeError("Claude の応答が時間内に返りませんでした")
+    result = None
+    for line in proc.stdout.splitlines():
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if rec.get("type") == "result":
+            result = rec
+    if result is None:
+        raise ClaudeError((proc.stderr or proc.stdout or "Claude の出力を読めませんでした")[-300:])
+    if result.get("is_error"):
+        msg = str(result.get("result") or "Claude がエラーを返しました")
+        if "authenticate" in msg or "login" in msg:
+            msg = "Mac の Claude Code にログインし直してください（ターミナルで claude auth login）。"
+        raise ClaudeError(msg)
+    log(f"claude image {model} {time.time() - started:.1f}s")
+    return str(result.get("result", "")).strip()
 
 
 # ---------------------------------------------------------------- X（非公式ツール）
@@ -337,6 +374,9 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/ask":
                 text = run_claude(data.get("prompt", ""), data.get("system"),
                                   bool(data.get("fast")), bool(data.get("web")))
+                return self.reply(200, {"text": text})
+            if url.path == "/vision":
+                text = run_claude_image(data.get("png", ""), data.get("prompt", ""), data.get("system"))
                 return self.reply(200, {"text": text})
             if url.path == "/x/recent":
                 text, source = x_recent(data.get("handle", ""))

@@ -12,7 +12,13 @@ final class IOSPlatformContext: PlatformContext {}
 enum GlassGesture: String { case tap = "タップ", double = "ダブルタップ", hold = "長押し" }
 
 /// 頭の向き（IMU）。度。
-struct HeadPose { var pitch: Double; var yaw: Double; var time: Int64 }
+struct HeadPose {
+    var pitch: Double; var yaw: Double; var time: Int64
+    /// 角速度の大きさ（dps）。首を振る・笑って揺れるなどの勢い
+    var spin: Double = 0
+    /// 加速度の大きさ（mg）。静止で約 1000
+    var accel: Double = 1000
+}
 
 /// 4 つのアプリで共通に使う、グラスとの接続・表示・マイク・IMU の窓口。
 @MainActor
@@ -143,7 +149,10 @@ final class Glass: ObservableObject {
         }
         watch(cm.imuData) { [weak self] v in
             guard let d = v as? CommandManagerImuData else { return }
-            self?.pose.send(HeadPose(pitch: Double(d.pitchDegrees), yaw: Double(d.yawDegrees), time: d.timestampMs))
+            let spin = sqrt(Double(d.gyroXDps * d.gyroXDps + d.gyroYDps * d.gyroYDps + d.gyroZDps * d.gyroZDps))
+            let ax = Double(d.accelXMilliG), ay = Double(d.accelYMilliG), az = Double(d.accelZMilliG)
+            self?.pose.send(HeadPose(pitch: Double(d.pitchDegrees), yaw: Double(d.yawDegrees), time: d.timestampMs,
+                                     spin: spin, accel: sqrt(ax * ax + ay * ay + az * az)))
         }
         cm.syncTime()
         onConnected?()

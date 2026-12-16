@@ -16,6 +16,9 @@ final class Listener: ObservableObject {
     @Published private(set) var partial = ""
     @Published private(set) var log: [String] = []
     @Published var error: String?
+    /// 声の大きさ（0〜1 くらい。RMS）。グラスのマイクなら、かけている本人の声が大きく出る
+    @Published private(set) var level: Double = 0
+    var onLevel: ((Double) -> Void)?
 
     var onPartial: ((String) -> Void)?
     var onCommit: ((String) -> Void)?
@@ -52,11 +55,19 @@ final class Listener: ObservableObject {
                 speech.stop(); return
             }
             let s = speech
-            glass.onMicBuffer = { buf in s.append(buf) }
+            glass.onMicBuffer = { [weak self] buf in
+                s.append(buf)
+                let v = Self.rms(buf)
+                Task { @MainActor in self?.setLevel(v) }
+            }
             glass.startMic()
         case .phone:
             let s = speech
-            if let e = await phoneMic.start(onBuffer: { buf in s.append(buf) }) {
+            if let e = await phoneMic.start(onBuffer: { [weak self] buf in
+                s.append(buf)
+                let v = Self.rms(buf)
+                Task { @MainActor in self?.setLevel(v) }
+            }) {
                 error = e; speech.stop(); return
             }
         }
@@ -71,6 +82,23 @@ final class Listener: ObservableObject {
         phoneMic.stop()
         isRunning = false
         partial = ""
+    }
+
+    private func setLevel(_ v: Double) {
+        level = level * 0.6 + v * 0.4
+        onLevel?(v)
+    }
+
+    nonisolated static func rms(_ buf: AVAudioPCMBuffer) -> Double {
+        let n = Int(buf.frameLength)
+        guard n > 0 else { return 0 }
+        var sum = 0.0
+        if let p = buf.int16ChannelData?[0] {
+            for i in 0..<n { let v = Double(p[i]) / 32768; sum += v * v }
+        } else if let p = buf.floatChannelData?[0] {
+            for i in 0..<n { let v = Double(p[i]); sum += v * v }
+        }
+        return min(1, sqrt(sum / Double(n)) * 4)
     }
 
     func restart() async { stop(); await start() }
