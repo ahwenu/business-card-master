@@ -14,7 +14,9 @@ struct MeishiMasterApp: App {
     @AppStorage("usage.showTab") private var usage = false
 
     init() {
-        Glass.bootstrap()
+        Glass.keepsConnectionInBackground = { UserDefaults.standard.object(forKey: RecallEngine.keepInBackgroundKey) as? Bool ?? true }
+        Glass.bootstrap(subscribeDeviceLogs: GlassShots.enabledAtLaunch)
+        GlassShots.shared.attach(Glass.shared)
         let store = PeopleStore()
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-registerFamitsu") { store.registerFamitsu() }
@@ -791,17 +793,24 @@ struct ImportView: View {
 
 struct RecallSettingsView: View {
     @EnvironmentObject var engine: RecallEngine
+    @AppStorage(RecallEngine.keepInBackgroundKey) private var keepInBackground = true
     @ObservedObject var bridge = Bridge.shared
 
     var body: some View {
         Group {
             Form {
-                Section("聞き取り") {
+                Section {
                     MicSourcePicker(listener: engine.listener)
                     Toggle("「はじめまして」の相手を自動で登録", isOn: $engine.autoRegisterFirstMeet)
+                    Toggle("スマホを閉じても動かす", isOn: $keepInBackground)
+                } header: {
+                    Text("聞き取り")
+                } footer: {
+                    Text("オンのときは、画面を消したり別のアプリに移ったりしても、グラスとつないだまま待ち受け・会話モード・グラスの撮影を続けます（電池は早く減ります）。グラスを使う別の SABERA アプリに切り替えるときはオフにしてください。")
                 }
                 ConversationSettingsSection(c: engine.conversation)
                 NodSettingsSection(nod: engine.nod)
+                GlassShotsSection()
                 BridgeSettingsSection()
                 Section("合言葉") {
                     Text("お久しぶりです ○○さん / はじめまして ○○さん")

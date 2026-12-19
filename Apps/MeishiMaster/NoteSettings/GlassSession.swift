@@ -366,6 +366,7 @@ final class GlassSession: ObservableObject {
     private func render() {
         paging?.cancel()
         guard isConnected, let cm = glass.commandManager else { return }
+        glass.screenChanged(withImage: (glass.splash != nil && !cutIn) || glass.portrait != nil)
         guard displayOn else { cm.clearCanvas(); return }
         if let splash = glass.splash, !cutIn {
             // タイトル画面: 表示領域の真ん中に画像を 1 枚。はみ出す値は SDK が受け付けないので収める
@@ -434,6 +435,7 @@ final class GlassSession: ObservableObject {
     }
 
     private func draw(_ rows: [String], photo: CGImage?, cm: CommandManager) {
+        glass.screenChanged(withImage: photo != nil)   // ページ送りで書き換わったときも撮る
         let nativeLayout = textPitch == 44 && viewport.scalePercent == 100
         let photoRow = nativeLayout ? glass.portraitRow : 0
         shownRowCount = rows.count

@@ -46,6 +46,7 @@ targets:
           - Bluetooth
         UIBackgroundModes:
           - bluetooth-central
+          - audio
     dependencies:
       - package: SaberaAppSDK
         product: SaberaIOS

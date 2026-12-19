@@ -42,6 +42,7 @@
 		352C2AB0354CD4C8EC4C8D0F /* Bridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6960300C11670D3296F7F470 /* Bridge.swift */; };
 		378109AE584CAED66DDD2352 /* ChinNod.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3FB9F4E23E194C9B5D317538 /* ChinNod.swift */; };
 		3B0CE81677818A1709C9977A /* Glass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46E07EDD209B00C81176077B /* Glass.swift */; };
+		3D77368C8E6754A800F655C0 /* GlassShots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A997A645CDE1D2DC105B7E4 /* GlassShots.swift */; };
 		4090834675BF771E6A5F384B /* BridgeDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DABCB93CB418A23C7929376 /* BridgeDefaults.swift */; };
 		43DE2B4CD3FBF6942441AD9D /* BridgeDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DABCB93CB418A23C7929376 /* BridgeDefaults.swift */; };
 		46C29C1B870ACC48A5FCC1FB /* TitleLens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B533943F8849E452EEA3BF30 /* TitleLens.swift */; };
@@ -182,6 +183,7 @@
 		53B1146ECBE500EB27A18E44 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		59E5D22F947B361DAC43FDC3 /* UsageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageView.swift; sourceTree = "<group>"; };
 		5A4A6D971CF4B94F1FB875EC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		5A997A645CDE1D2DC105B7E4 /* GlassShots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassShots.swift; sourceTree = "<group>"; };
 		5C8D91E5CD728B3B9C73C041 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		6735ADAC45E23BE22EA2080E /* ShittakaApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShittakaApp.swift; sourceTree = "<group>"; };
 		6960300C11670D3296F7F470 /* Bridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bridge.swift; sourceTree = "<group>"; };
@@ -471,6 +473,7 @@
 				C85FD19A0A5FBDDFF4024F0B /* Assets.xcassets */,
 				3FB9F4E23E194C9B5D317538 /* ChinNod.swift */,
 				16843A21CBDAAB1441D0AF7D /* ConversationMode.swift */,
+				5A997A645CDE1D2DC105B7E4 /* GlassShots.swift */,
 				03D1033214D5421BE6A8DDDC /* Info.plist */,
 				29EC90F3EB1B7C3C2DA7FCD6 /* MeishiMaster.entitlements */,
 				3A3F04C8ED805E31EA92C367 /* MeishiMasterApp.swift */,
@@ -942,6 +945,7 @@
 				B5595BE1461FF4C5C702FB65 /* FlowObserver.swift in Sources */,
 				3B0CE81677818A1709C9977A /* Glass.swift in Sources */,
 				E4E7B670381D9952C2C958D9 /* GlassSession.swift in Sources */,
+				3D77368C8E6754A800F655C0 /* GlassShots.swift in Sources */,
 				EA87A494966F4BD62D88A1BB /* Listener.swift in Sources */,
 				DDECD486EE9CC31F48435645 /* MeishiMasterApp.swift in Sources */,
 				52D713822406F941FE2BFAD6 /* Navigator.swift in Sources */,

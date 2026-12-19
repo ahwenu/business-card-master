@@ -7,6 +7,8 @@ import UIKit
 @MainActor
 final class RecallEngine: ObservableObject {
     enum Mode: String { case reunion = "お久しぶり", first = "はじめまして" }
+    /// スマホを閉じてもグラスとつないだまま動かすか（設定）
+    nonisolated static let keepInBackgroundKey = "meishi.keepInBackground"
 
     enum State: Equatable {
         case idle

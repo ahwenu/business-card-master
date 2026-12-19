@@ -56,6 +56,19 @@ final class Glass: ObservableObject {
 
     private(set) var commandManager: CommandManager?
     private var client: GlassClient?
+
+    /// グラスの表示を書き換えたときに呼ばれる（スクリーンショットを撮るアプリ向け）
+    /// withImage: 画像も送った（届くまで数秒かかる）
+    var onScreenChanged: ((_ withImage: Bool) -> Void)?
+    func screenChanged(withImage: Bool = false) { onScreenChanged?(withImage) }
+
+    /// グラスに今出ている画面を 1 枚もらう。640×480、1 画素 1 バイトの緑の明るさ（0〜255）。
+    /// 開発用ファームウェアのグラスで、接続前にログ購読を有効にしているときだけ撮れる
+    func captureScreenshot() async throws -> Data? {
+        guard let client, isConnected else { return nil }
+        let pixels = try await GlassScreenshotKt.captureScreenshot(client)
+        return pixels?.toData()
+    }
     private let manager = GlassManager.companion.shared
     private let context = IOSPlatformContext()
     private var connectionGeneration = 0
@@ -68,10 +81,12 @@ final class Glass: ObservableObject {
 
     static let pcmFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true)!
 
-    /// アプリ起動時に 1 回だけ呼ぶ
-    static func bootstrap() {
+    /// アプリ起動時に 1 回だけ呼ぶ。
+    /// subscribeDeviceLogs: グラスの画面を撮る（captureScreenshot）ために、接続時にログを購読する。開発用ビルドだけで効く
+    static func bootstrap(subscribeDeviceLogs: Bool = false) {
         #if DEBUG
         GlassesSDK.shared.setProd(isProd: false)
+        GlassesSDK.shared.setSubscribeDeviceLogOnConnect(enabled: subscribeDeviceLogs)
         #else
         GlassesSDK.shared.setProd(isProd: true)
         #endif
@@ -95,7 +110,12 @@ final class Glass: ObservableObject {
             .sink { [weak self] _ in self?.restoreConnection() }.store(in: &lifecycle)
     }
 
+    /// スマホを閉じたり別のアプリに移ったりしても、グラスとの接続を手放さない（名刺マスターなど裏でも動かすアプリ向け）。
+    /// false のときは、裏に回ると接続を譲り、前に戻ったときにつなぎ直す
+    static var keepsConnectionInBackground: () -> Bool = { false }
+
     private func yieldConnection() {
+        guard !Self.keepsConnectionInBackground() else { return }
         guard let client, isConnected, !yielding else { return }
         yielding = true
         autoResume = true
@@ -332,6 +352,7 @@ final class Glass: ObservableObject {
         portrait = nil
         mirror = []
         splash = image
+        screenChanged(withImage: true)
         if let renderRows { renderRows(); return }
         guard let cm = commandManager, isConnected else { return }
         cm.clearCanvas()
@@ -351,6 +372,7 @@ final class Glass: ObservableObject {
         self.portrait = slot == nil ? nil : portrait
         let fitted = rows.prefix(Self.maxRows).map { Self.clip($0, columns: Self.columns) }
         mirror = Array(fitted)
+        screenChanged(withImage: self.portrait != nil)
         if let renderRows { renderRows(); return }
         guard let cm = commandManager, isConnected else { return }
         for (i, row) in fitted.enumerated() {
@@ -371,6 +393,7 @@ final class Glass: ObservableObject {
         let clipped = Self.clip(text, columns: Self.columns)
         while mirror.count <= index { mirror.append("") }
         mirror[index] = clipped
+        screenChanged()
         if let renderRows { renderRows(); return }
         guard let cm = commandManager, isConnected else { return }
         let el = CommandManagerCanvasElement(id: Int32(index), x: 8, y: Int32(index * Self.rowHeight),
@@ -402,12 +425,13 @@ final class Glass: ObservableObject {
     func showLongText(_ text: String) {
         portrait = nil
         mirror = Self.wrap(text, columns: Self.columns)
+        screenChanged()
         guard let cm = commandManager, isConnected else { return }
         cm.enterEmptyScreenPage()
         cm.sendEmptyScreenContent(content: text)
     }
 
-    func clear() { portrait = nil; splash = nil; mirror = []; commandManager?.clearCanvas() }
+    func clear() { portrait = nil; splash = nil; mirror = []; commandManager?.clearCanvas(); screenChanged() }
     func close() { portrait = nil; splash = nil; mirror = []; commandManager?.closeCanvas() }
     func home() { portrait = nil; splash = nil; mirror = []; commandManager?.enterHomePage() }
 

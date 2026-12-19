@@ -37,13 +37,25 @@ final class ChinNod: ObservableObject {
 
     /// 候補えらび中。上下左右に少し傾ける → その向きの候補（次の候補はグラスのタップ）
     enum Flick: String { case up = "上", down = "下", left = "左", right = "右", holdDown = "下に傾けたまま" }
-    var choosing = false { didSet { if choosing != oldValue { chooseBase = nil; flickStart = nil; needsCenter = false } } }
+    var choosing = false { didSet { if choosing != oldValue { chooseBase = nil; flickStart = nil; needsCenter = false; flickPeak = 0 } } }
     var onFlick: ((Flick) -> Void)?
     @Published private(set) var lastFlick: Flick?
     private var chooseBase: (pitch: Double, yaw: Double)?
     private var flickStart: (dir: Flick, at: Date, held: Bool)?
     private var needsCenter = false
     private var chooseReadyAt = Date.distantPast
+    /// ふだんの頭の向き。頭が止まっている間だけゆっくり追いかける（候補えらびの正面に使う）
+    private var rest: (pitch: Double, yaw: Double, at: Date)?
+    /// 頭が止まり始めた時刻（候補が出た直後、頭が止まってから数え始める）
+    private var stillSince: Date?
+    /// 候補の向きを決めかけているときの、その向きへの傾き（度）。戻り始めたら取り消す
+    private var flickPeak: Double = 0
+    /// 候補えらびで上下を反対にする（グラスによって角度の向きが逆のため）
+    @Published var invertPitch = UserDefaults.standard.bool(forKey: "ohisashi.pick.invertPitch") {
+        didSet { UserDefaults.standard.set(invertPitch, forKey: "ohisashi.pick.invertPitch") }
+    }
+    /// 候補えらび中の、正面からの上下のずれ（度、上がプラス）。設定画面で向きを確かめる用
+    @Published private(set) var pickPitch: Double = 0
     /// 正面からの左右のずれ（度、左がマイナス）
     @Published private(set) var yawDeviation: Double = 0
     var onLookBack: (() -> Void)?
@@ -91,20 +103,48 @@ final class ChinNod: ObservableObject {
 
     /// 候補えらび。正面から少し傾けた時点で、その向きの候補に決める（戻すのを待たない）。
     /// 揺れで誤って決まらないよう、同じ向きに 0.1 秒傾いたままなら 1 回。決めたあとは正面に戻るまで次は出さない。
+    /// 頭が止まっている（角速度が小さい）間だけ、ふだんの向きを追いかける
+    private func trackRest(_ p: HeadPose, _ now: Date) {
+        let still = p.spin < 25
+        if still { if stillSince == nil { stillSince = now } } else { stillSince = nil }
+        guard still, !(choosing && flickStart != nil) else { return }
+        if let r = rest, now.timeIntervalSince(r.at) < 2 {
+            rest = (r.pitch + Self.angle(p.pitch, r.pitch) * 0.08, r.yaw + Self.angle(p.yaw, r.yaw) * 0.08, now)
+        } else {
+            rest = (p.pitch, p.yaw, now)
+        }
+    }
+
+    /// 顎を引く向き（下）の符号。設定で「角度が増える向き」なら +、それ以外は -。「上下を反対にする」で入れ替える
+    private var downSign: Double {
+        let base: Double = direction == .plus ? 1 : -1
+        return invertPitch ? -base : base
+    }
+
+    /// 候補えらび。正面から少し傾けた時点で、その向きの候補に決める（戻すのを待たない）。
+    /// ・正面は「頭が止まっていたときの向き」。候補が出た瞬間の向きは使わない（名前を言いながら上を向いていると、戻しただけで「下」になるため）
+    /// ・頭が 0.25 秒止まってから数え始める
+    /// ・同じ向きに 0.12 秒、戻らずに傾き続けたら 1 回。途中で戻り始めたり逆向きになったら取り消す
+    /// ・決めたあとは正面に戻るまで次は出さない
     private func updateChoose(_ p: HeadPose, _ now: Date) {
         guard let base = chooseBase else {
-            chooseBase = (p.pitch, p.yaw)
+            if let r = rest, now.timeIntervalSince(r.at) < 1.5 {
+                chooseBase = (r.pitch, r.yaw)
+            } else if p.spin < 25 {
+                chooseBase = (p.pitch, p.yaw)
+            } else {
+                return   // 頭が動いている間は正面を決めない
+            }
             chooseReadyAt = now.addingTimeInterval(0.35)   // 候補が出た直後の動きは数えない
             return
         }
         let dp = Self.angle(p.pitch, base.pitch)
         let rawYaw = Self.angle(p.yaw, base.yaw)
         let dy = invertYaw ? -rawYaw : rawYaw
-        // 顎を引く向き（設定の「角度が増える向き」なら +）を「下」とする
-        let downSign: Double = direction == .plus ? 1 : -1
         let pitchLimit = pickThreshold
         let yawLimit = pickThreshold * 1.5           // 左右は上下より大きく動きやすいので少し広く
         let center = abs(dp) < pitchLimit * 0.5 && abs(dy) < yawLimit * 0.5
+        pickPitch = -dp * downSign
 
         if needsCenter {
             if center { needsCenter = false }
@@ -118,26 +158,42 @@ final class ChinNod: ObservableObject {
         guard now >= chooseReadyAt, now >= cooldownUntil else { return }
 
         let dir: Flick?
+        let amount: Double
         if abs(dy) >= yawLimit, abs(dy) / yawLimit > abs(dp) / pitchLimit {
             dir = dy < 0 ? .left : .right
+            amount = abs(dy)
         } else if abs(dp) >= pitchLimit {
             dir = dp * downSign > 0 ? .down : .up
+            amount = abs(dp)
         } else {
             dir = nil
+            amount = 0
         }
         guard let dir else {
             flickStart = nil
-            if center { chooseBase = (base.pitch + dp * 0.05, base.yaw + rawYaw * 0.05) }
+            flickPeak = 0
+            // 正面にいて頭が止まっていれば、正面をゆっくり追いかける
+            if center, p.spin < 25 { chooseBase = (base.pitch + dp * 0.05, base.yaw + rawYaw * 0.05) }
             return
         }
         if let f = flickStart, f.dir == dir {
-            if now.timeIntervalSince(f.at) >= 0.1 {
+            if amount < flickPeak - 2 {
+                // 傾きが戻り始めた → 振り返しの揺れなので取り消す
+                flickStart = nil
+                flickPeak = 0
+                return
+            }
+            flickPeak = max(flickPeak, amount)
+            if now.timeIntervalSince(f.at) >= 0.12 {
                 flickStart = (dir, now, true)
+                flickPeak = 0
                 needsCenter = true
                 fire(dir, now)
             }
         } else {
+            // 頭が止まっていない状態から急に逆向きへ振れた直後は、勢いの反動のことがあるので新しく数え直す
             flickStart = (dir, now, false)
+            flickPeak = amount
         }
     }
 
@@ -191,6 +247,7 @@ final class ChinNod: ObservableObject {
         // しばらく途切れたら、ふだんの向きを取り直す
         if now.timeIntervalSince(lastPoseAt) > 1 { baseline = nil; dipStart = nil; yawBase = nil; lookStart = nil }
         lastPoseAt = now
+        trackRest(p, now)
         if choosing { updateChoose(p, now); return }
         if lookBackEnabled { updateLook(p, now) }
         guard enabled, lookStart == nil else { return }
@@ -257,6 +314,11 @@ struct NodSettingsSection: View {
                 .font(.caption)
             }
             Stepper("候補をえらぶ傾き \(Int(nod.pickThreshold))°", value: $nod.pickThreshold, in: 4...16, step: 1)
+            Toggle("候補えらびの上下を反対にする", isOn: $nod.invertPitch)
+            if let f = nod.lastFlick {
+                Text("最後にえらんだ向き: \(f.rawValue)（上を向いて「下」と出たら、上のスイッチをオン）")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Toggle("左を向いて戻ると一つ前へ", isOn: $nod.lookBackEnabled)
             if nod.lookBackEnabled {
                 Toggle("左右を反対にする", isOn: $nod.invertYaw)
