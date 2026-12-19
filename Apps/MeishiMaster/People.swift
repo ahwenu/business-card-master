@@ -98,15 +98,36 @@ final class PeopleStore: ObservableObject {
 
     /// 名刺一覧の目のマークが斜線（一部だけ表示）のときの設定キー
     static let limitedKey = "meishi.people.limited"
-    /// 目のマークが斜線のときも表示・参照する人（X のアカウント名）
-    static let alwaysShown: Set<String> = ["ahwenu"]
+    /// 目のマークが斜線のときも表示・参照する人（名刺の ID）。この端末の中にだけ保存する
+    static let alwaysShownKey = "meishi.people.alwaysShown"
+    @Published private(set) var alwaysShown: Set<String> = Set(UserDefaults.standard.stringArray(forKey: PeopleStore.alwaysShownKey) ?? [])
+
+    func isAlwaysShown(_ p: Person) -> Bool { alwaysShown.contains(p.id.uuidString) }
+
+    func setAlwaysShown(_ p: Person, _ on: Bool) {
+        if on { alwaysShown.insert(p.id.uuidString) } else { alwaysShown.remove(p.id.uuidString) }
+        UserDefaults.standard.set(Array(alwaysShown), forKey: Self.alwaysShownKey)
+    }
 
     /// 目のマークが斜線になっているか
     var limited: Bool { UserDefaults.standard.bool(forKey: Self.limitedKey) }
 
     /// 名刺一覧で見えている人だけ。会話タブ（合言葉・候補・会話モード・聞き取りのヒント）はこれだけを参照する
     var reachable: [Person] {
-        limited ? people.filter { Self.alwaysShown.contains($0.x.lowercased()) } : people
+        limited ? people.filter(isAlwaysShown) : people
+    }
+
+    /// Documents/always-shown.json（X のアカウント名か名前の配列）があれば、その人を「常に表示」にして消す。
+    /// 端末ごとの設定なので、名前をコードに書かずに入れるための入口
+    func importAlwaysShown() {
+        let file = URL.documentsDirectory.appending(path: "always-shown.json")
+        guard let data = try? Data(contentsOf: file),
+              let keys = try? JSONDecoder().decode([String].self, from: data) else { return }
+        let wanted = Set(keys.map { $0.lowercased() })
+        for p in people where wanted.contains(p.x.lowercased()) || wanted.contains(p.name.lowercased()) {
+            setAlwaysShown(p, true)
+        }
+        try? FileManager.default.removeItem(at: file)
     }
 
     private let url: URL = {
@@ -122,6 +143,7 @@ final class PeopleStore: ObservableObject {
             people = Self.samples
         }
         importPending()
+        importAlwaysShown()
     }
 
     /// Documents/people-import.json があれば名刺一覧に足す（Mac から devicectl で置く）。同じ人（X か名前が同じ）は書き足す。

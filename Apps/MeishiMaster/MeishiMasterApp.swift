@@ -54,6 +54,14 @@ struct MeishiMasterApp: App {
             .task { await Bridge.shared.resolve() }
             #if DEBUG
             .task {
+                // 動作確認用: 起動引数 -openTab <connect|people|settings> でそのタブを開く
+                let args = ProcessInfo.processInfo.arguments
+                if let i = args.firstIndex(of: "-openTab"), i + 1 < args.count {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    navigator.tab = args[i + 1]
+                }
+            }
+            .task {
                 // 動作確認用: 起動して少ししたら会話モードを始める
                 guard ProcessInfo.processInfo.arguments.contains("-startConversation") else { return }
                 try? await Task.sleep(for: .seconds(4))
@@ -463,7 +471,7 @@ struct PeopleListView: View {
     @AppStorage(PeopleStore.limitedKey) private var limited = false
 
     private var visiblePeople: [Person] {
-        limited ? store.people.filter { PeopleStore.alwaysShown.contains($0.x.lowercased()) } : store.people
+        limited ? store.people.filter(store.isAlwaysShown) : store.people
     }
 
     var filtered: [Person] {
@@ -510,7 +518,7 @@ struct PeopleListView: View {
             .navigationTitle("名刺一覧 \(visiblePeople.count)人")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(limited ? "全員を表示する" : "3人だけ表示する",
+                    Button(limited ? "全員を表示する" : "選んだ人だけ表示する",
                            systemImage: limited ? "eye.slash" : "eye") { limited.toggle() }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -663,6 +671,9 @@ struct PersonEditor: View {
                     TextField("名前（例: 佐藤 美咲）", text: $person.name)
                     TextField("読み（ひらがな）", text: $person.reading)
                     TextField("呼び方（カンマ区切り）", text: $aliasesText)
+                    Toggle("目のマークが斜線でも表示する", isOn: Binding(
+                        get: { store.isAlwaysShown(person) },
+                        set: { store.setAlwaysShown(person, $0) }))
                 }
                 Section("どんな人") {
                     TextField("所属", text: $person.org)
