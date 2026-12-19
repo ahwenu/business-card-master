@@ -392,7 +392,10 @@ final class GlassSession: ObservableObject {
 
     // MARK: 右上のバッテリー・接続表示
 
-    private static let statusID: Int32 = 30
+    /// グラスのテキスト要素の ID は 0〜7 だけ（範囲外は SDK が例外を出して落ちる）。行に使っていない最後の ID を使う
+    private static let statusID: Int32 = 7
+    /// いま表示しているページの行数。8 行使っているページでは右上の表示を出さない
+    private var shownRowCount = 0
     /// 右上に取っておく幅（px）。「100%+ ●」が入る幅
     private var statusWidth: Int { textPitch * 4 }
 
@@ -403,19 +406,26 @@ final class GlassSession: ObservableObject {
     }
 
     /// 名刺の写真が右上（1 行目）に出ているときは、写真を優先して右上の表示を出さない
-    private var statusHidden: Bool { cutIn == false && glass.portrait != nil && glass.portraitRow == 0 }
+    private var statusHidden: Bool {
+        (cutIn == false && glass.portrait != nil && glass.portraitRow == 0) || shownRowCount > Int(Self.statusID)
+    }
 
     private func drawStatus() {
         guard isConnected, displayOn, !statusHidden, let cm = glass.commandManager else { return }
-        let el = CommandManagerCanvasElement(id: Self.statusID,
-            x: Int32(viewport.offsetX + viewport.width - 8 - statusWidth), y: Int32(viewport.offsetY),
-            width: Int32(statusWidth), height: Int32(textPitch - 2), text: statusText)
+        // キャンバスは 576×360。はみ出す値は SDK が受け付けないので収める
+        let x = min(575, max(0, viewport.offsetX + viewport.width - 8 - statusWidth))
+        let y = min(359, max(0, viewport.offsetY))
+        let w = max(1, min(statusWidth, 576 - x))
+        let h = max(1, min(textPitch - 2, 360 - y))
+        let el = CommandManagerCanvasElement(id: Self.statusID, x: Int32(x), y: Int32(y),
+                                             width: Int32(w), height: Int32(h), text: statusText)
         cm.sendCanvasElements(elements: [el])
     }
 
     private func draw(_ rows: [String], photo: CGImage?, cm: CommandManager) {
         let nativeLayout = textPitch == 44 && viewport.scalePercent == 100
         let photoRow = nativeLayout ? glass.portraitRow : 0
+        shownRowCount = rows.count
         let columns = Double(viewport.width - 16) / (Double(max(32, min(72, textPitch))) * 0.75)
         let statusColumns = Double(statusWidth + 8) / (Double(max(32, min(72, textPitch))) * 0.75)
         for (i, row) in rows.enumerated() {
