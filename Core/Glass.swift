@@ -41,6 +41,8 @@ final class Glass: ObservableObject {
     @Published private(set) var mirror: [String] = []
     /// グラスに今出している絵（ゲーム用）
     @Published private(set) var portrait: CGImage?
+    /// 文字の代わりに画面の真ん中に出している画像（タイトル画面など）
+    @Published private(set) var splash: CGImage?
     private(set) var portraitRow = 0
     func hasPortrait(at index: Int) -> Bool {
         portrait != nil && (portraitRow...portraitRow + 1).contains(index)
@@ -325,7 +327,20 @@ final class Glass: ObservableObject {
     static let maxRows = 8
 
     /// キャンバスに行を並べて出す。1 回の送信に入る量に限りがあるので、1 行ずつ送る。
+    /// 画像 1 枚だけを画面の真ん中に出す（タイトル画面など）
+    func showSplash(_ image: CGImage) {
+        portrait = nil
+        mirror = []
+        splash = image
+        if let renderRows { renderRows(); return }
+        guard let cm = commandManager, isConnected else { return }
+        cm.clearCanvas()
+        cm.sendCanvasImage(id: 0, x: Int32(max(0, (576 - image.width) / 2)), y: Int32(max(0, (360 - image.height) / 2)),
+                           width: Int32(image.width), height: Int32(image.height), grayscale: Pixels.gray(image))
+    }
+
     func showRows(_ rows: [String], startY: Int = 0, portrait: CGImage? = nil) {
+        if splash != nil { splash = nil; if isConnected { commandManager?.removeCanvasImage(id: 0) } }
         if self.portrait != nil && isConnected { commandManager?.removeCanvasImage(id: 0) }
         // 長い氏名・所属のときは文字を優先し、写真と重ねない。
         // 6行目の状態更新と最下段の操作案内には重ねない。
@@ -352,6 +367,7 @@ final class Glass: ObservableObject {
 
     /// 1 行だけ差し替える（他はそのまま）
     func updateRow(_ index: Int, _ text: String) {
+        if splash != nil { splash = nil; if isConnected { commandManager?.removeCanvasImage(id: 0) } }
         let clipped = Self.clip(text, columns: Self.columns)
         while mirror.count <= index { mirror.append("") }
         mirror[index] = clipped
@@ -391,9 +407,9 @@ final class Glass: ObservableObject {
         cm.sendEmptyScreenContent(content: text)
     }
 
-    func clear() { portrait = nil; mirror = []; commandManager?.clearCanvas() }
-    func close() { portrait = nil; mirror = []; commandManager?.closeCanvas() }
-    func home() { portrait = nil; mirror = []; commandManager?.enterHomePage() }
+    func clear() { portrait = nil; splash = nil; mirror = []; commandManager?.clearCanvas() }
+    func close() { portrait = nil; splash = nil; mirror = []; commandManager?.closeCanvas() }
+    func home() { portrait = nil; splash = nil; mirror = []; commandManager?.enterHomePage() }
 
     // MARK: 文字の幅
 

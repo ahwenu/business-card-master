@@ -367,6 +367,17 @@ final class GlassSession: ObservableObject {
         paging?.cancel()
         guard isConnected, let cm = glass.commandManager else { return }
         guard displayOn else { cm.clearCanvas(); return }
+        if let splash = glass.splash, !cutIn {
+            // タイトル画面: 表示領域の真ん中に画像を 1 枚。はみ出す値は SDK が受け付けないので収める
+            shownRowCount = 0
+            cm.clearCanvas()
+            let w = min(splash.width, 576), h = min(splash.height, 360)
+            let x = min(576 - w, max(0, viewport.offsetX + (viewport.width - w) / 2))
+            let y = min(360 - h, max(0, viewport.offsetY + (viewport.height - h) / 2))
+            cm.sendCanvasImage(id: 0, x: Int32(x), y: Int32(y), width: Int32(w), height: Int32(h), grayscale: Pixels.gray(splash))
+            drawStatus()
+            return
+        }
         let rows = cutIn ? ["▶ PERSONA ◀", "聞いています…"] : glass.mirror
         let nativeLayout = textPitch == 44 && viewport.scalePercent == 100
         let photo = cutIn ? nil : glass.portrait

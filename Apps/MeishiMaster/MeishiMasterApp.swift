@@ -149,7 +149,11 @@ private struct LiveContent: View {
                 ConversationControls(c: conversation)
             } else {
                 GlassFrame(label: "LENS 576×360", live: glass.isConnected) {
-                    LensMirror(placeholder: "「お久しぶりです ○○さん」と話しかけると、こことグラスに相手の情報が出ます")
+                    if engine.showsTitle {
+                        TitleLens()
+                    } else {
+                        LensMirror(placeholder: "「お久しぶりです ○○さん」と話しかけると、こことグラスに相手の情報が出ます")
+                    }
                 }
                 if let c = engine.choice { choiceCard(c).frame(maxHeight: .infinity, alignment: .top) } else { listeningCard }
                 HStack(spacing: 8) {

@@ -114,13 +114,24 @@ final class RecallEngine: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = false
         state = .idle
         status = "停止中"
-        glass.close()
+        showIdle()
     }
+
+    /// 待ち受けも会話モードもしていないか（このときはタイトル画面を出す）
+    var showsTitle: Bool { !listener.isRunning && !conversing && choice == nil && state == .idle }
+
+    private lazy var titleImage: CGImage? = TitleLens.glassImage()
 
     func showIdle() {
         guard !isBusyOnGlass else { return }
         lookup?.cancel()
         choice = nil
+        if !listener.isRunning {
+            state = .idle
+            status = "「待ち受け」か「会話モード」で始めます"
+            if let titleImage { glass.showSplash(titleImage) }
+            return
+        }
         state = .idle
         status = "「お久しぶりです ○○さん」を待っています"
         glass.showRows(["名刺マスター  待機中", "", "「お久しぶりです ○○さん」", "「はじめまして ○○さん」", "で相手の情報を出します"])

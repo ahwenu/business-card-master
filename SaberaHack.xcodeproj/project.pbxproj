@@ -44,6 +44,7 @@
 		3B0CE81677818A1709C9977A /* Glass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46E07EDD209B00C81176077B /* Glass.swift */; };
 		4090834675BF771E6A5F384B /* BridgeDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DABCB93CB418A23C7929376 /* BridgeDefaults.swift */; };
 		43DE2B4CD3FBF6942441AD9D /* BridgeDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DABCB93CB418A23C7929376 /* BridgeDefaults.swift */; };
+		46C29C1B870ACC48A5FCC1FB /* TitleLens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B533943F8849E452EEA3BF30 /* TitleLens.swift */; };
 		46C66E6A485508F58A916E08 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 53B1146ECBE500EB27A18E44 /* Assets.xcassets */; };
 		4A324F4299B6FB348B29B7D7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3A22AD02C9B82FB63289BF71 /* Assets.xcassets */; };
 		4ABB29641B22176B563762D2 /* SpeechStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = 413B37BBB5C820A2F52EB008 /* SpeechStream.swift */; };
@@ -209,6 +210,7 @@
 		B37F36FAA90C9682FCCA168D /* ShittakaEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShittakaEngine.swift; sourceTree = "<group>"; };
 		B37FBA5A81D3552D9134DECB /* Bouken.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Bouken.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B45CAD014A74A79C83F90EFA /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		B533943F8849E452EEA3BF30 /* TitleLens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TitleLens.swift; sourceTree = "<group>"; };
 		B5B77A71952512EC85961BC7 /* KubigakiApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KubigakiApp.swift; sourceTree = "<group>"; };
 		BBB28CEB11E616ED2A7B3803 /* VoiceControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceControl.swift; sourceTree = "<group>"; };
 		C2E124B69FB7959354823795 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -474,6 +476,7 @@
 				3A3F04C8ED805E31EA92C367 /* MeishiMasterApp.swift */,
 				AD04458DAF5B907AD037695D /* People.swift */,
 				056AC405F0D539AF6447EB63 /* RecallEngine.swift */,
+				B533943F8849E452EEA3BF30 /* TitleLens.swift */,
 				BCD801AFD6650FA6FD388F11 /* NoteSettings */,
 			);
 			path = MeishiMaster;
@@ -950,6 +953,7 @@
 				68F8BDB7325E0DE0B63675B9 /* RecallEngine.swift in Sources */,
 				BCF7C6DBD36FD616F564AFAA /* SettingsView.swift in Sources */,
 				2AAF8E792C7DCF9D5CBCD27C /* SpeechStream.swift in Sources */,
+				46C29C1B870ACC48A5FCC1FB /* TitleLens.swift in Sources */,
 				9C5D697EECB37E85AD5C8CA6 /* UsageStore.swift in Sources */,
 				9DEDF3FFFBC7A9B78389B8D6 /* UsageView.swift in Sources */,
 				A3B96D7C78208ACC82AA5B31 /* UserDefaultsDevicePersistence.swift in Sources */,
