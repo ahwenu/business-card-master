@@ -919,8 +919,7 @@ struct GlassOperationsSheet: View {
                     Label("左を向いて正面に戻す: 一つ前のページ・画面", systemImage: "arrow.uturn.backward")
                 }
                 Section("近い人をえらぶ") {
-                    Label("上・下・左・右を向いて戻す: ↑1 ↓2 ←3 →4 番の人", systemImage: "arrow.up.and.down.and.arrow.left.and.right")
-                    Label("下に傾けたまま 1 秒: 次の 4 人", systemImage: "arrow.down.to.line")
+                    Label("上・下・左・右に少し傾ける: ↑1 ↓2 ←3 →4 番の人", systemImage: "arrow.up.and.down.and.arrow.left.and.right")
                     Label("タップ: 次の 4 人 ／ 長押し: 閉じる", systemImage: "hand.tap")
                 }
                 Section("会話モード") {

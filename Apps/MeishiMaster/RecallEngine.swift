@@ -19,7 +19,7 @@ final class RecallEngine: ObservableObject {
     @Published private(set) var status = "待機中"
     @Published private(set) var lastHeard = ""
     @Published private(set) var candidates: [PeopleStore.Match] = []
-    /// 「近い人」をえらんでいるところ。↑↓←→ で 1〜4 番、下に傾けたままで次の 4 人
+    /// 「近い人」をえらんでいるところ。↑↓←→ に少し傾けて 1〜4 番、グラスのタップで次の 4 人
     struct Choice: Equatable {
         let heard: String
         let mode: Mode
@@ -571,9 +571,9 @@ final class RecallEngine: ObservableObject {
         rows.append("")
         if c.people.count > 4 {
             let pages = (c.people.count + 3) / 4
-            rows.append("下に傾けたまま: 次 \(c.offset / 4 + 1)/\(pages)")
+            rows.append("タップ: 次の候補 \(c.offset / 4 + 1)/\(pages)")
         }
-        rows.append("向けて戻す: えらぶ 長押し: 閉じる")
+        rows.append("少し傾ける: えらぶ 長押し: 閉じる")
         status = "近い人をえらんでいます（\(c.heard)）"
         glass.showRows(rows)
         // しばらく何もしなければ待ち受けに戻る

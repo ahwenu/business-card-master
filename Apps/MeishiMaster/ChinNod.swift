@@ -35,13 +35,15 @@ final class ChinNod: ObservableObject {
     }
     @Published private(set) var lastLookBack: Date?
 
-    /// 候補えらび中。上下左右に向けて戻す → その向きの候補、下に傾けたまま → 次の候補
+    /// 候補えらび中。上下左右に少し傾ける → その向きの候補（次の候補はグラスのタップ）
     enum Flick: String { case up = "上", down = "下", left = "左", right = "右", holdDown = "下に傾けたまま" }
-    var choosing = false { didSet { if choosing != oldValue { chooseBase = nil; flickStart = nil } } }
+    var choosing = false { didSet { if choosing != oldValue { chooseBase = nil; flickStart = nil; needsCenter = false } } }
     var onFlick: ((Flick) -> Void)?
     @Published private(set) var lastFlick: Flick?
     private var chooseBase: (pitch: Double, yaw: Double)?
     private var flickStart: (dir: Flick, at: Date, held: Bool)?
+    private var needsCenter = false
+    private var chooseReadyAt = Date.distantPast
     /// 正面からの左右のずれ（度、左がマイナス）
     @Published private(set) var yawDeviation: Double = 0
     var onLookBack: (() -> Void)?
@@ -82,37 +84,60 @@ final class ChinNod: ObservableObject {
         dipStart = nil
     }
 
-    /// 候補えらび。いちばん大きく動いた向きを覚え、正面に戻ったら 1 回。下に 1.2 秒傾けたままなら「次の候補」
+    /// 候補えらびで反応する角度（度）。少し傾けただけで決まるよう、ページ送りより小さい
+    @Published var pickThreshold = UserDefaults.standard.object(forKey: "ohisashi.pick.threshold") as? Double ?? 7 {
+        didSet { UserDefaults.standard.set(pickThreshold, forKey: "ohisashi.pick.threshold") }
+    }
+
+    /// 候補えらび。正面から少し傾けた時点で、その向きの候補に決める（戻すのを待たない）。
+    /// 揺れで誤って決まらないよう、同じ向きに 0.1 秒傾いたままなら 1 回。決めたあとは正面に戻るまで次は出さない。
     private func updateChoose(_ p: HeadPose, _ now: Date) {
-        guard let base = chooseBase else { chooseBase = (p.pitch, p.yaw); return }
+        guard let base = chooseBase else {
+            chooseBase = (p.pitch, p.yaw)
+            chooseReadyAt = now.addingTimeInterval(0.35)   // 候補が出た直後の動きは数えない
+            return
+        }
         let dp = Self.angle(p.pitch, base.pitch)
         let rawYaw = Self.angle(p.yaw, base.yaw)
         let dy = invertYaw ? -rawYaw : rawYaw
         // 顎を引く向き（設定の「角度が増える向き」なら +）を「下」とする
         let downSign: Double = direction == .plus ? 1 : -1
-        let center = abs(dp) < 6 && abs(dy) < 8
+        let pitchLimit = pickThreshold
+        let yawLimit = pickThreshold * 1.5           // 左右は上下より大きく動きやすいので少し広く
+        let center = abs(dp) < pitchLimit * 0.5 && abs(dy) < yawLimit * 0.5
 
-        if let f = flickStart {
-            if f.dir == .down, !f.held, now.timeIntervalSince(f.at) >= 1.2 {
-                flickStart = (f.dir, f.at, true)
-                fire(.holdDown, now)
-            } else if center {
-                flickStart = nil
-                if !f.held { fire(f.dir, now) }
-            } else if now.timeIntervalSince(f.at) > 4 {
-                flickStart = nil
-                chooseBase = (p.pitch, p.yaw)   // 戻らない → 今の向きを正面に
+        if needsCenter {
+            if center { needsCenter = false }
+            else if let f = flickStart, now.timeIntervalSince(f.at) > 3 {
+                // 戻らない → 今の向きを正面にする
+                needsCenter = false
+                chooseBase = (p.pitch, p.yaw)
             }
             return
         }
-        guard now >= cooldownUntil else { return }
-        let yawLimit = max(15, lookThreshold * 0.8)
-        if abs(dy) >= yawLimit, abs(dy) > abs(dp) {
-            flickStart = (dy < 0 ? .left : .right, now, false)
-        } else if abs(dp) >= threshold {
-            flickStart = (dp * downSign > 0 ? .down : .up, now, false)
-        } else if center {
-            chooseBase = (base.pitch + dp * 0.05, base.yaw + rawYaw * 0.05)
+        guard now >= chooseReadyAt, now >= cooldownUntil else { return }
+
+        let dir: Flick?
+        if abs(dy) >= yawLimit, abs(dy) / yawLimit > abs(dp) / pitchLimit {
+            dir = dy < 0 ? .left : .right
+        } else if abs(dp) >= pitchLimit {
+            dir = dp * downSign > 0 ? .down : .up
+        } else {
+            dir = nil
+        }
+        guard let dir else {
+            flickStart = nil
+            if center { chooseBase = (base.pitch + dp * 0.05, base.yaw + rawYaw * 0.05) }
+            return
+        }
+        if let f = flickStart, f.dir == dir {
+            if now.timeIntervalSince(f.at) >= 0.1 {
+                flickStart = (dir, now, true)
+                needsCenter = true
+                fire(dir, now)
+            }
+        } else {
+            flickStart = (dir, now, false)
         }
     }
 
@@ -231,6 +256,7 @@ struct NodSettingsSection: View {
                 }
                 .font(.caption)
             }
+            Stepper("候補をえらぶ傾き \(Int(nod.pickThreshold))°", value: $nod.pickThreshold, in: 4...16, step: 1)
             Toggle("左を向いて戻ると一つ前へ", isOn: $nod.lookBackEnabled)
             if nod.lookBackEnabled {
                 Toggle("左右を反対にする", isOn: $nod.invertYaw)
