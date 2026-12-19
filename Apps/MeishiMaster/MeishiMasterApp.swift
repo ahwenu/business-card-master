@@ -141,7 +141,7 @@ private struct LiveContent: View {
                 ConversationLog(c: conversation).frame(maxHeight: .infinity)
                 ConversationControls(c: conversation)
             } else {
-                GlassFrame(label: "LENS 576×360", live: glass.isConnected, crosshair: true) {
+                GlassFrame(label: "LENS 576×360", live: glass.isConnected, crosshair: !engine.showsTitle) {
                     if engine.showsTitle { TitleLens() } else { LensRows() }
                 }
                 if let c = engine.choice {
