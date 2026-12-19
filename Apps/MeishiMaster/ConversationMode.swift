@@ -347,7 +347,7 @@ final class ConversationMode: ObservableObject {
                  ["name": str("探す人の名前・呼び方。空文字で一覧")], ["name"]),
             tool("show_person_card", "その人の名刺（名刺一覧の情報）をグラスのレンズに表示する。",
                  ["name": str("表示する人の名前")], ["name"]),
-            tool("add_person", "名刺一覧に新しい人を登録する（同じ名前の人がいれば情報を足す）。",
+            tool("add_person", "名刺一覧に新しい人を登録する（同じ名前の人がいれば情報を足す）。登録した人は、名刺一覧の目のマークが斜線でも常に表示される。",
                  ["name": str("名前"), "reading": str("読み（ひらがな）"), "org": str("所属"), "role": str("役割"),
                   "met": str("どこで・どう知り合ったか"), "x": str("X のユーザー名（@なし）"), "notes": str("メモ"),
                   "topics": ["type": "array", "items": ["type": "string"], "description": "興味のある話題・次に話せる話題"],
@@ -552,12 +552,11 @@ final class ConversationMode: ObservableObject {
                 if p.met.isEmpty { p.met = "\(Person.dateFormatter.string(from: Date())) に初対面" }
                 p.lastMet = Date()
             }
-            // 名刺一覧で非表示の人に足したときは、もとの情報を AI に返さない（重複は作らずに足すだけ）
-            let hidden = !isNew && !engine.store.reachable.contains { $0.id == p.id }
             engine.store.upsert(p)
+            // 会話モードで頼まれて追加・更新した名刺は、目のマークが斜線（一部だけ表示）でも常に表示する
+            engine.store.setAlwaysShown(p, true)
             action(turnID, isNew ? "\(personName)さんを名刺一覧に登録" : "\(personName)さんの情報を更新")
-            let shown: [String: Any] = hidden ? ["名前": personName] : describe(p)
-            output = ["ok": true, "new": isNew, "person": shown]
+            output = ["ok": true, "new": isNew, "person": describe(p)]
         case "add_note":
             let query = s("name"), note = s("note"), topic = s("topic")
             if let p = bestMatch(query), !note.isEmpty {
