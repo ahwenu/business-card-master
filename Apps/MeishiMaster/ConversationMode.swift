@@ -154,6 +154,9 @@ final class ConversationMode: ObservableObject {
         lastStartAt = Date()
         error = nil
         connecting = true
+        // 「終える」を押されたら、つなぎ途中でもここで打ち切る
+        let token = UUID()
+        startToken = token
         defer { connecting = false }
         let source = engine.listener.source
         let useGlass = source == .glass && glass.isConnected
@@ -165,9 +168,11 @@ final class ConversationMode: ObservableObject {
         render(force: true)
         do {
             let json = try await bridge.post("/realtime/session", [:], timeout: 30)
+            guard startToken == token else { return }
             guard let key = json["value"] as? String, !key.isEmpty else { throw TalkError("OpenAI の短期キーを受け取れませんでした") }
             let model = json["model"] as? String ?? "gpt-realtime"
             try await audio.start(phoneMic: !useGlass)
+            guard startToken == token else { audio.stop(); return }
             audio.muted = muted
             if useGlass {
                 let a = audio
@@ -180,13 +185,20 @@ final class ConversationMode: ObservableObject {
             active = true
             UIApplication.shared.isIdleTimerDisabled = true
         } catch {
+            guard startToken == token else { return }
             self.error = error.localizedDescription
             await finish(message: "会話モードを始められません")
         }
     }
 
+    /// つないでいる途中の start() を見分ける印。stop() で変えると、その start() は打ち切られる
+    private var startToken = UUID()
+
+    /// 会話モードを終える。つないでいる途中（Mac や OpenAI につながらないとき）でも、すぐ元の画面に戻る
     func stop() {
         guard active || connecting else { return }
+        startToken = UUID()
+        connecting = false
         Task { await finish(message: nil) }
     }
 
@@ -946,11 +958,12 @@ struct ConversationControls: View {
                         .animation(.easeOut(duration: 0.12), value: c.level)
                 }
                 .accessibilityLabel(c.muted ? "マイクをオンにする" : "マイクをオフにする")
+                .disabled(c.connecting)
                 Spacer()
                 roundButton("さえぎる", icon: "hand.raised.fill", tint: Brew.caramel) { c.interrupt() }
+                    .disabled(c.connecting)
             }
             .padding(.horizontal, 24)
-            .disabled(c.connecting)
         }
     }
 

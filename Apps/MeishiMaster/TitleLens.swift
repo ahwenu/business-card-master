@@ -44,8 +44,8 @@ struct EndPieceShape: Shape {
     }
 }
 
-/// 太いセルフレームのメガネ（つるなし）。レンズ 2 枚、ブリッジ、鼻パッド、外側上の飾り鋲。
-/// 全体の縦横比は 1000:420。文字は左レンズに「名刺」、右レンズに「マスター」。
+/// 太いセルフレームの右レンズ 1 枚（外側上に飾り鋲）。レンズの中に「名刺マスター」。
+/// 全体の縦横比は 1000:740。
 struct GlassesMark<Frame: ShapeStyle, Ink: ShapeStyle>: View {
     var frame: Frame
     var ink: Ink
@@ -57,74 +57,39 @@ struct GlassesMark<Frame: ShapeStyle, Ink: ShapeStyle>: View {
     var body: some View {
         GeometryReader { geo in
             let s = geo.size.width / 1000
-            let lens = CGSize(width: 390 * s, height: 300 * s)
-            let leftX = 68 * s, rightX = 542 * s, top = 70 * s
-            let rim = 26 * s * rimScale
+            let lens = CGSize(width: 840 * s, height: 640 * s)
+            let lensX = 40 * s, top = 60 * s
+            let rim = 52 * s * rimScale
             ZStack(alignment: .topLeading) {
-                // 外側上の飾り（ヨロイ）と飾り鋲
-                ForEach([true, false], id: \.self) { left in
-                    let x = left ? leftX - 52 * s : rightX + lens.width - 18 * s
-                    EndPieceShape(onLeft: left)
-                        .fill(frame)
-                        .frame(width: 70 * s, height: 92 * s)
-                        .offset(x: x, y: top + 12 * s)
-                    ForEach([0.0, 1.0], id: \.self) { i in
-                        Circle().fill(rivet)
-                            .frame(width: 13 * s, height: 13 * s)
-                            .position(x: x + (left ? 24 + i * 22 : 46 - i * 22) * s, y: top + 46 * s)
-                    }
+                // 外側上の飾り（ヨロイ）と飾り鋲（右レンズなので右側）
+                let endX = lensX + lens.width - 40 * s
+                EndPieceShape(onLeft: false)
+                    .fill(frame)
+                    .frame(width: 150 * s, height: 190 * s)
+                    .offset(x: endX, y: top + 24 * s)
+                ForEach([0.0, 1.0], id: \.self) { i in
+                    Circle().fill(rivet)
+                        .frame(width: 26 * s, height: 26 * s)
+                        .position(x: endX + (98 - i * 44) * s, y: top + 94 * s)
                 }
 
                 // レンズの縁（太いセルフレーム）
-                LensShape(noseOnRight: true)
-                    .stroke(frame, style: StrokeStyle(lineWidth: rim, lineJoin: .round))
-                    .frame(width: lens.width, height: lens.height)
-                    .offset(x: leftX, y: top)
                 LensShape(noseOnRight: false)
                     .stroke(frame, style: StrokeStyle(lineWidth: rim, lineJoin: .round))
                     .frame(width: lens.width, height: lens.height)
-                    .offset(x: rightX, y: top)
+                    .offset(x: lensX, y: top)
 
-                // ブリッジ（鼻の上で 2 枚をつなぐ）
-                Path { p in
-                    p.move(to: CGPoint(x: leftX + lens.width - 6 * s, y: top + 62 * s))
-                    p.addQuadCurve(to: CGPoint(x: rightX + 6 * s, y: top + 62 * s),
-                                   control: CGPoint(x: 500 * s, y: top + 10 * s))
-                }
-                .stroke(frame, style: StrokeStyle(lineWidth: rim * 0.95, lineCap: .round))
-
-                // 鼻パッド（ブリッジの下、左右に小さな楕円）と、それを支える足
-                ForEach([-1.0, 1.0], id: \.self) { side in
-                    let cx = 500 * s + CGFloat(side) * 30 * s
-                    Path { p in
-                        p.move(to: CGPoint(x: 500 * s + CGFloat(side) * 52 * s, y: top + 78 * s))
-                        p.addQuadCurve(to: CGPoint(x: cx, y: top + 132 * s),
-                                       control: CGPoint(x: 500 * s + CGFloat(side) * 26 * s, y: top + 96 * s))
-                    }
-                    .stroke(frame, style: StrokeStyle(lineWidth: rim * 0.3, lineCap: .round))
-                    Ellipse()
-                        .stroke(frame, lineWidth: rim * 0.4)
-                        .frame(width: 30 * s, height: 58 * s)
-                        .rotationEffect(.degrees(side * 18))
-                        .position(x: cx, y: top + 160 * s)
-                }
-
-                // 文字
-                Text("名刺")
-                    .font(.system(size: 120 * s, weight: .heavy, design: .rounded))
+                // 文字（レンズの中に 1 行で）
+                Text("名刺マスター")
+                    .font(.system(size: 124 * s, weight: .heavy, design: .rounded))
                     .foregroundStyle(ink)
-                    .frame(width: lens.width, height: lens.height)
-                    .offset(x: leftX + 6 * s, y: top + 4 * s)
-                Text("マスター")
-                    .font(.system(size: 86 * s, weight: .heavy, design: .rounded))
-                    .foregroundStyle(ink)
-                    .minimumScaleFactor(0.5).lineLimit(1)
-                    .frame(width: lens.width * 0.84, height: lens.height)
-                    .offset(x: rightX + lens.width * 0.07, y: top + 4 * s)
+                    .lineLimit(1).minimumScaleFactor(0.4)
+                    .frame(width: lens.width * 0.78, height: lens.height * 0.8)
+                    .offset(x: lensX + lens.width * 0.11, y: top + lens.height * 0.06)
             }
-            .shadow(color: glow, radius: 80 * s)
+            .shadow(color: glow, radius: 60 * s)
         }
-        .aspectRatio(1000.0 / 420.0, contentMode: .fit)
+        .aspectRatio(1000.0 / 740.0, contentMode: .fit)
     }
 }
 
@@ -151,11 +116,11 @@ struct TitleLens: View {
 
     /// グラスに送る白黒の画像。黒地に白いフレームと文字（グラスでは白が光る）
     @MainActor
-    static func glassImage(width: Int = 500, height: Int = 220) -> CGImage? {
+    static func glassImage(width: Int = 340, height: Int = 260) -> CGImage? {
         let view = ZStack {
             Color.black
-            GlassesMark(frame: Color.white, ink: Color.white, rivet: .black, rimScale: 0.85)
-                .padding(.horizontal, 6)
+            GlassesMark(frame: Color.white, ink: Color.white, rivet: .black, rimScale: 0.8)
+                .padding(8)
         }
         .frame(width: CGFloat(width), height: CGFloat(height))
         let renderer = ImageRenderer(content: view)
