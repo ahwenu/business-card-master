@@ -25,6 +25,7 @@ import xaccount
 import urllib.error
 import urllib.request
 import json
+import re
 import os
 import shlex
 import shutil
@@ -431,11 +432,25 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/realtime/session":
                 return self.reply(200, realtime_session())
             if url.path == "/x/search":
+                query = data.get("query", "")
+                limit = int(data.get("limit") or 8)
                 try:
-                    posts = xsearch.search(data.get("query", ""), int(data.get("limit") or 8))
+                    posts = xsearch.search(query, limit)
                 except (OSError, ValueError, KeyError) as e:
                     log("x search failed:", e)
-                    return self.reply(502, {"error": "X の検索に失敗しました"})
+                    posts = []
+                # 「from:ユーザー名」「@ユーザー名」で検索に出てこない人は、焙煎室と同じ取り方（FxEmbed）で本人の投稿を読む
+                m = re.fullmatch(r"\s*(?:from:|@)([A-Za-z0-9_]{1,15})\s*", query or "")
+                if m and not posts:
+                    try:
+                        info = xaccount.lookup(m[1])
+                        posts = [{"user": "@" + info["handle"], "name": info.get("name", ""), "text": p["text"][:280],
+                                  "time": p.get("time", ""), "likes": 0, "reposts": 0, "url": p.get("url", "")}
+                                 for p in info.get("posts", [])[:limit]]
+                    except xaccount.XAccountError as e:
+                        return self.reply(200, {"posts": [], "note": str(e)})
+                if not posts and not m:
+                    return self.reply(200, {"posts": [], "note": "見つかりませんでした"})
                 return self.reply(200, {"posts": posts})
             if url.path == "/x/account":
                 try:

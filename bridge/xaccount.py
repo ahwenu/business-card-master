@@ -6,9 +6,13 @@
   - 本人の投稿だけを選ぶ。リポスト・RT・URL・短すぎる本文・重複は除く（postSelector）
   - 非公開アカウントは読まない
 FxEmbed の投稿一覧が取れないときは、Yahoo!リアルタイム検索（id:アカウント名）で本人の公開投稿を補う。
+FxEmbed は混雑すると実在のアカウントでも 404・500・503 を返すことがあるので、少し待って取り直す。
+それでも取れなければ、前に取れた結果（bridge/work/xcache/）を返す。
 """
 import json
+import os
 import re
+import time
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
@@ -18,6 +22,9 @@ import xsearch
 UA = 'AHWENU-Ohisashi/1.0 (+https://ahwenu.com/roastery/kotoba/)'
 RESERVED = {'home', 'search', 'intent', 'settings', 'i'}
 MAX_POSTS = 20
+TRIES = 3            # FxEmbed を試す回数
+RETRY_WAIT = 1.5     # 取り直すまでの秒数（回ごとに伸ばす）
+CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'work', 'xcache')
 
 
 class XAccountError(Exception):
@@ -49,6 +56,42 @@ def _get(url, fetch, timeout=12):
     return json.loads(body.decode('utf-8', 'replace'))
 
 
+def _get_retry(url, fetch, ok=lambda d: d.get('code') == 200, sleep=time.sleep):
+    """FxEmbed の一時的な失敗（404・5xx・通信エラー）なら、少し待って取り直す。取れなければ最後の応答か None"""
+    data = None
+    for attempt in range(TRIES):
+        try:
+            data = _get(url, fetch)
+            if ok(data):
+                return data
+        except (OSError, ValueError):
+            data = None
+        if attempt < TRIES - 1:
+            sleep(RETRY_WAIT * (attempt + 1))
+    return data
+
+
+def _cache_path(handle):
+    return os.path.join(CACHE_DIR, handle + '.json')
+
+
+def _save_cache(handle, info):
+    try:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        with open(_cache_path(handle), 'w', encoding='utf-8') as f:
+            json.dump({'saved_at': int(time.time()), 'info': info}, f, ensure_ascii=False)
+    except OSError:
+        pass
+
+
+def _load_cache(handle):
+    try:
+        with open(_cache_path(handle), encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
 def _clean(text):
     text = re.sub(r'Museアプリ(?:から送信されました|で作成)[。.!！]?', '', text or '')
     text = re.sub(r'https?://\S+', '', text)
@@ -57,9 +100,8 @@ def _clean(text):
 
 def profile(handle, fetch=urlopen):
     """取れなければ None（FxEmbed は混雑時に実在のアカウントでも 404 を返すことがある）"""
-    try:
-        data = _get(f'https://api.fxtwitter.com/{handle}', fetch)
-    except (OSError, ValueError):
+    data = _get_retry(f'https://api.fxtwitter.com/{handle}', fetch, ok=lambda d: d.get('code') == 200 and d.get('user'))
+    if not data:
         return None
     user = data.get('user') or {}
     if data.get('code') != 200 or not user:
@@ -85,11 +127,15 @@ def own_posts(handle, fetch=urlopen, limit=MAX_POSTS):
         params = {'count': limit}
         if cursor:
             params['cursor'] = cursor
-        try:
-            data = _get(f'https://api.fxtwitter.com/2/profile/{handle}/statuses?' + urlencode(params), fetch)
-        except (OSError, ValueError):
-            break
-        if data.get('code') != 200 or not isinstance(data.get('results'), list):
+        url = f'https://api.fxtwitter.com/2/profile/{handle}/statuses?' + urlencode(params)
+        # 1 ページ目は取り直す。追加ページの失敗なら、取れた分で終える
+        data = _get_retry(url, fetch, ok=lambda d: d.get('code') == 200 and isinstance(d.get('results'), list)) if not cursor else None
+        if cursor:
+            try:
+                data = _get(url, fetch)
+            except (OSError, ValueError):
+                break
+        if not data or data.get('code') != 200 or not isinstance(data.get('results'), list):
             break
         for item in data['results']:
             author = item.get('author') or {}
@@ -127,13 +173,23 @@ def lookup(raw, fetch=urlopen):
     info = profile(handle, fetch)
     result = own_posts(handle, fetch)
     posts, source = result[0], result[1]
+    if info is None and not posts or info is not None and not posts:
+        # どこからも投稿が取れない（FxEmbed の不調など）: 前に取れた結果があればそれを返す
+        cached = _load_cache(handle)
+        if cached and cached.get('info', {}).get('posts'):
+            old = cached['info']
+            old['post_source'] = 'cache'
+            old['cached_at'] = time.strftime('%m/%d %H:%M', time.localtime(cached.get('saved_at', 0)))
+            return old
     if info is None:
         if not posts:
-            raise XAccountError(f'@{handle} のプロフィールも投稿も取得できませんでした。アカウント名の綴りか公開設定を確認してください。')
+            raise XAccountError(f'@{handle} のプロフィールも投稿も、今は取得できませんでした（取得サービスの混雑の可能性があります）。少し時間をおくか、アカウント名の綴りを確認してください。')
         info = {'handle': handle, 'name': (result[2] if len(result) > 2 else '') or handle, 'bio': '',
                 'location': '', 'website': '', 'followers': None, 'joined': '', 'profile': 'unavailable'}
     info['posts'] = posts
     info['post_source'] = source
+    if posts:
+        _save_cache(handle, info)
     return info
 
 

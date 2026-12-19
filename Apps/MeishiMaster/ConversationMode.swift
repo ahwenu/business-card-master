@@ -596,7 +596,8 @@ final class ConversationMode: ObservableObject {
             let limit = min(10, max(1, args["limit"] as? Int ?? 6))
             action(turnID, "X を検索「\(query)」")
             do {
-                let json = try await bridge.post("/x/search", ["query": query, "limit": limit], timeout: 25)
+                // 「from:名前」は焙煎室と同じ取り方で取り直すことがあるので、少し長めに待つ
+                let json = try await bridge.post("/x/search", ["query": query, "limit": limit], timeout: 45)
                 let raw = json["posts"] as? [[String: Any]] ?? []
                 let posts = raw.map {
                     Post(user: $0["user"] as? String ?? "", name: $0["name"] as? String ?? "",
@@ -606,6 +607,7 @@ final class ConversationMode: ObservableObject {
                 output = ["query": query, "count": raw.count,
                           "posts": raw.map { ["user": $0["user"] ?? "", "name": $0["name"] ?? "", "text": $0["text"] ?? "",
                                               "time": $0["time"] ?? "", "likes": $0["likes"] ?? 0] }]
+                if let note = json["note"] as? String { output["note"] = note }
             } catch {
                 output = ["query": query, "error": error.localizedDescription]
             }
