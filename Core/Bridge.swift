@@ -17,6 +17,7 @@ final class Bridge: ObservableObject {
 
     struct BridgeError: LocalizedError {
         let message: String
+        var unreachable = false
         var errorDescription: String? { message }
     }
 
@@ -52,7 +53,43 @@ final class Bridge: ObservableObject {
         return try await send(req)
     }
 
+    /// 保存した URL で Mac が見つからないとき（Mac の名前が変わったときなど）に試す URL
+    private var alternates: [String] {
+        let current = normalized(baseURL)
+        return [BridgeDefaults.url].map(normalized).filter { !$0.isEmpty && $0 != current }
+    }
+
+    private func normalized(_ s: String) -> String {
+        s.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    }
+
+    /// Mac そのものが見つからない・つながらない（URL を変えれば直るかもしれない）エラー
+    private static func hostUnreachable(_ error: Error) -> Bool {
+        [NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed, NSURLErrorCannotConnectToHost, NSURLErrorTimedOut].contains((error as NSError).code)
+    }
+
+    /// 送る。保存した URL で Mac が見つからなければ、既定の URL でも試し、つながったらそちらに切り替える
     private func send(_ req: URLRequest) async throws -> [String: Any] {
+        do {
+            return try await sendOnce(req)
+        } catch let e as BridgeError where e.unreachable {
+            let current = normalized(baseURL)
+            guard let original = req.url?.absoluteString, original.hasPrefix(current) else { throw e }
+            let path = String(original.dropFirst(current.count))
+            for alt in alternates {
+                guard let u = URL(string: alt + path) else { continue }
+                var retry = req
+                retry.url = u
+                if let json = try? await sendOnce(retry) {
+                    baseURL = alt
+                    return json
+                }
+            }
+            throw e
+        }
+    }
+
+    private func sendOnce(_ req: URLRequest) async throws -> [String: Any] {
         busy += 1
         defer { busy -= 1 }
         do {
@@ -67,7 +104,8 @@ final class Bridge: ObservableObject {
             throw e
         } catch {
             if (error as NSError).code != NSURLErrorTimedOut { reachable = false }
-            throw BridgeError(message: "Mac のブリッジにつながりません。同じ Wi-Fi か、Mac で bridge/start.sh が動いているか確認してください。")
+            throw BridgeError(message: "Mac のブリッジにつながりません（\(baseURL)）。同じ Wi-Fi か、Mac で bridge/start.sh が動いているか、設定のブリッジの URL が今の Mac の名前か確認してください。",
+                              unreachable: Self.hostUnreachable(error))
         }
     }
 
@@ -103,5 +141,28 @@ final class Bridge: ObservableObject {
         } catch {
             reachable = false
         }
+    }
+
+    /// 今の URL で Mac が答えなければ、既定の URL を試し、答えた方に切り替える。
+    /// Mac の名前が変わると、古い名前は「見つからない」ではなく時間切れになることが多いので、送る前にここで確かめる
+    func resolve() async {
+        if await answers(normalized(baseURL)) { reachable = true; return }
+        for alt in alternates where await answers(alt) {
+            baseURL = alt
+            reachable = true
+            return
+        }
+        reachable = false
+    }
+
+    private func answers(_ base: String) async -> Bool {
+        guard let u = URL(string: base + "/health") else { return false }
+        var req = URLRequest(url: u)
+        req.timeoutInterval = 4
+        req.setValue(token, forHTTPHeaderField: "X-Token")
+        guard let (data, resp) = try? await session.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return json["ok"] as? Bool == true
     }
 }

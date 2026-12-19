@@ -167,6 +167,8 @@ final class ConversationMode: ObservableObject {
         status = "つないでいます…"
         render(force: true)
         do {
+            if bridge.reachable != true { await bridge.resolve() }
+            guard startToken == token else { return }
             let json = try await bridge.post("/realtime/session", [:], timeout: 30)
             guard startToken == token else { return }
             guard let key = json["value"] as? String, !key.isEmpty else { throw TalkError("OpenAI の短期キーを受け取れませんでした") }

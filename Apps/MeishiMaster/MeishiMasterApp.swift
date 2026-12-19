@@ -50,6 +50,16 @@ struct MeishiMasterApp: App {
             .task(id: scenePhase == .active ? store.people.map(\.x) : []) {
                 if scenePhase == .active { await engine.prefetchIcons() }
             }
+            // 起動時にブリッジを確かめる（Mac の名前が変わっていたら、ここでつながる URL に切り替わる）
+            .task { await Bridge.shared.resolve() }
+            #if DEBUG
+            .task {
+                // 動作確認用: 起動して少ししたら会話モードを始める
+                guard ProcessInfo.processInfo.arguments.contains("-startConversation") else { return }
+                try? await Task.sleep(for: .seconds(4))
+                await engine.conversation.start()
+            }
+            #endif
             #if DEBUG && targetEnvironment(simulator)
             .task { await engine.verifyCard() }
             .task {
