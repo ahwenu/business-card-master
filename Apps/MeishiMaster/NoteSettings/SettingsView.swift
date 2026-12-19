@@ -293,7 +293,7 @@ struct VoiceSettingsView: View {
                     } header: {
                         Text("画面の切り替え")
                     } footer: {
-                        Text("例: 「\(firstWakeWord)、人物帳」")
+                        Text("例: 「\(firstWakeWord)、名刺一覧」")
                     }
                 }
             }
@@ -393,7 +393,7 @@ struct AISettingsView: View {
                     } header: {
                         Text("AI エージェント")
                     } footer: {
-                        Text("ウェイクワードのあとの言葉が、決まったキーワードに当たらなかったときだけ AI が意図を読み取って実行します（「人物帳を開いてほしい」など）。「次」「止めて」のような短い操作は、これまでどおり AI を通さず即実行します。解釈には\(AISettings.agentModel) を使い、発話の文字が Google に送られます。")
+                        Text("ウェイクワードのあとの言葉が、決まったキーワードに当たらなかったときだけ AI が意図を読み取って実行します（「名刺一覧を開いてほしい」など）。「次」「止めて」のような短い操作は、これまでどおり AI を通さず即実行します。解釈には\(AISettings.agentModel) を使い、発話の文字が Google に送られます。")
                     }
 
                     Section {

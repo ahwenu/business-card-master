@@ -77,7 +77,7 @@ final class RecallEngine: ObservableObject {
         nod.onNod = { [weak self] in self?.nodded() }
         nod.onLookBack = { [weak self] in self?.lookedBack() }
         nod.onFlick = { [weak self] f in self?.flicked(f) }
-        // 前回、記録の途中でアプリが終わっていたら、その分を人物帳に残す
+        // 前回、記録の途中でアプリが終わっていたら、その分を名刺一覧に残す
         if let data = UserDefaults.standard.data(forKey: Self.captureKey),
            let saved = try? JSONDecoder().decode(Capture.self, from: data) {
             capture = saved
@@ -122,7 +122,17 @@ final class RecallEngine: ObservableObject {
     /// 待ち受けも会話モードもしていないか（このときはタイトル画面を出す）
     var showsTitle: Bool { !listener.isRunning && !conversing && choice == nil && state == .idle }
 
-    private lazy var titleImage: CGImage? = TitleLens.glassImage()
+    private lazy var titleImage: CGImage? = {
+        let image = TitleLens.glassImage()
+        #if DEBUG
+        // 動作確認用: グラスに送るタイトル画像を Documents/glass-title.png に残す
+        if let image, let png = UIImage(cgImage: image).pngData() {
+            try? png.write(to: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("glass-title.png"))
+        }
+        print("[Title] glass image", image.map { "\($0.width)x\($0.height)" } ?? "nil")
+        #endif
+        return image
+    }()
 
     func showIdle() {
         guard !isBusyOnGlass else { return }
@@ -222,9 +232,9 @@ final class RecallEngine: ObservableObject {
             lookup?.cancel()
             cardID = UUID()
             state = .idle
-            status = "「\(name)」は人物帳にいません"
+            status = "「\(name)」は名刺一覧にいません"
             if matches.isEmpty {
-                glass.showRows(["？ \(name)さん", "人物帳に見つかりません"])
+                glass.showRows(["？ \(name)さん", "名刺一覧に見つかりません"])
                 scheduleReturnToIdle(after: 8)
             } else {
                 choice = Choice(heard: name, mode: mode, people: matches.prefix(12).map(\.person.id))
@@ -233,7 +243,7 @@ final class RecallEngine: ObservableObject {
         }
     }
 
-    /// 聞き取った名前で、はじめましての人を人物帳に登録する（候補をえらばずに新しい人として登録するときも）
+    /// 聞き取った名前で、はじめましての人を名刺一覧に登録する（候補をえらばずに新しい人として登録するときも）
     func registerFirstMeet(_ name: String, mode: Mode = .first) {
             choice = nil
             lookup?.cancel()
@@ -247,7 +257,7 @@ final class RecallEngine: ObservableObject {
             state = .showing(p.id, mode)
             page = 0
             status = "はじめまして: \(name)さんを登録しました"
-            glass.showRows(["● \(name)さん  はじめまして", "人物帳に登録しました", "",
+            glass.showRows(["● \(name)さん  はじめまして", "名刺一覧に登録しました", "",
                             "ダブルタップで会話メモ開始", "終わったらもう一度ダブルタップ", "", "", "長押し: 閉じる"])
     }
 
@@ -286,7 +296,7 @@ final class RecallEngine: ObservableObject {
     }
     private var pending: [String: Task<Summary?, Never>] = [:]
 
-    // 本人の公開プロフィール画像だけを取得する。人物帳の名前やメモは送らない。
+    // 本人の公開プロフィール画像だけを取得する。名刺一覧の名前やメモは送らない。
     private var iconRequests: [String: Task<CGImage?, Never>] = [:]
 
     private func iconURL(_ handle: String) -> URL? {
@@ -581,7 +591,7 @@ final class RecallEngine: ObservableObject {
         pageCard()
     }
 
-    /// 待ち受けの聞き取りに渡すヒント。辞書の読み → 人物帳の読み・名前・呼び名の順（多すぎると効かないので 100 まで）
+    /// 待ち受けの聞き取りに渡すヒント。辞書の読み → 名刺一覧の読み・名前・呼び名の順（多すぎると効かないので 100 まで）
     var speechHints: [String] {
         var out: [String] = []
         func add(_ s: String) {
@@ -590,7 +600,7 @@ final class RecallEngine: ObservableObject {
             out.append(t)
         }
         for w in conversation.words { add(w.reading); add(w.spelling) }
-        let people = store.people.sorted { ($0.lastMet ?? .distantPast) > ($1.lastMet ?? .distantPast) }
+        let people = store.reachable.sorted { ($0.lastMet ?? .distantPast) > ($1.lastMet ?? .distantPast) }
         for p in people { add(p.reading); add(p.name) }
         for p in people { p.aliases.forEach(add) }
         return Array(out.prefix(100))
@@ -727,7 +737,7 @@ final class RecallEngine: ObservableObject {
 
     // MARK: 会話の自動記録
 
-    /// 合言葉で名刺を出した人の記録を始める。前の人の記録があれば先に人物帳へ保存する
+    /// 合言葉で名刺を出した人の記録を始める。前の人の記録があれば先に名刺一覧へ保存する
     private func beginCapture(_ id: UUID) {
         if capture?.personID == id { return }
         let previous = capture
@@ -735,7 +745,7 @@ final class RecallEngine: ObservableObject {
         if let previous { Task { await saveCapture(previous) } }
     }
 
-    /// 記録中の会話を人物帳に保存して終える
+    /// 記録中の会話を名刺一覧に保存して終える
     func flushCapture() async {
         guard let c = capture else { return }
         capture = nil
@@ -747,7 +757,7 @@ final class RecallEngine: ObservableObject {
         guard transcript.count >= 8, store.person(c.personID) != nil else { return }
         let summary = await summarizeAndSave(c.personID, transcript: transcript)
         if let p = store.person(c.personID) {
-            status = "\(p.displayName)さんとの会話を人物帳に残しました" + (summary == nil ? "（要約なし）" : "")
+            status = "\(p.displayName)さんとの会話を名刺一覧に残しました" + (summary == nil ? "（要約なし）" : "")
         }
     }
 
@@ -759,7 +769,7 @@ final class RecallEngine: ObservableObject {
         }
     }
 
-    /// 文字起こしを Claude で要約して人物帳に足す。Mac につながらなければ文字起こしのまま残して nil を返す
+    /// 文字起こしを Claude で要約して名刺一覧に足す。Mac につながらなければ文字起こしのまま残して nil を返す
     @discardableResult
     private func summarizeAndSave(_ id: UUID, transcript: String) async -> String? {
         guard let p = store.person(id) else { return nil }

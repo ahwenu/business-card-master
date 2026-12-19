@@ -144,7 +144,7 @@ final class ChinNod: ObservableObject {
         let pitchLimit = pickThreshold
         let yawLimit = pickThreshold * 1.5           // 左右は上下より大きく動きやすいので少し広く
         let center = abs(dp) < pitchLimit * 0.5 && abs(dy) < yawLimit * 0.5
-        pickPitch = -dp * downSign
+        pickPitch = dp * downSign
 
         if needsCenter {
             if center { needsCenter = false }
@@ -160,10 +160,11 @@ final class ChinNod: ObservableObject {
         let dir: Flick?
         let amount: Double
         if abs(dy) >= yawLimit, abs(dy) / yawLimit > abs(dp) / pitchLimit {
-            dir = dy < 0 ? .left : .right
+            // 実機（グラスをかけた状態）で確かめた向き: 角度の符号は見た目と逆になる
+            dir = dy < 0 ? .right : .left
             amount = abs(dy)
         } else if abs(dp) >= pitchLimit {
-            dir = dp * downSign > 0 ? .down : .up
+            dir = dp * downSign > 0 ? .up : .down
             amount = abs(dp)
         } else {
             dir = nil

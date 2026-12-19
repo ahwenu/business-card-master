@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 /// 名刺マスターの「会話モード」。OpenAI Realtime で AI と声でやりとりし、答えはストリーミングでレンズと画面に出す。
-/// AI は関数呼び出しで、人物帳を調べる・名刺を出す・登録する・メモを足す・X を検索する、を実行できる。
+/// AI は関数呼び出しで、名刺一覧を調べる・名刺を出す・登録する・メモを足す・X を検索する、を実行できる。
 /// 「会話モード」と言うか、ボタンで始める。「会話モード終了」と言う・長押し・ボタンで終える。
 @MainActor
 final class ConversationMode: ObservableObject {
@@ -58,9 +58,9 @@ final class ConversationMode: ObservableObject {
         }
     }
 
-    /// 知っている X のアカウント名（人物帳と辞書の英数字の言葉）
+    /// 知っている X のアカウント名（名刺一覧と辞書の英数字の言葉）
     var knownHandles: [String] {
-        var out = engine.store.people.map(\.x).filter { !$0.isEmpty }
+        var out = engine.store.reachable.map(\.x).filter { !$0.isEmpty }
         out += words.map(\.spelling).filter { $0.range(of: "^@?[A-Za-z0-9_]{2,15}$", options: .regularExpression) != nil }
             .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "@")) }
         var seen = Set<String>()
@@ -83,7 +83,7 @@ final class ConversationMode: ObservableObject {
     /// 聞き取り（文字起こし）に渡すヒント
     private var transcriptionPrompt: String {
         var terms = words.map { $0.reading.isEmpty ? $0.spelling : "\($0.spelling)（\($0.reading)）" }
-        for p in engine.store.people.prefix(40) {
+        for p in engine.store.reachable.prefix(40) {
             var t = p.name + (p.reading.isEmpty ? "" : "（\(p.reading)）")
             if !p.x.isEmpty { t += " @\(p.x)" }
             terms.append(t)
@@ -319,17 +319,17 @@ final class ConversationMode: ObservableObject {
         }
         return """
         あなたはスマートグラス「SABERA」のアプリ「名刺マスター」の会話アシスタント。かけている本人と声で話す。
-        名刺マスターは、会った人を人物帳で覚えておき、再会したときに名前や話題を思い出させるアプリ。
+        名刺マスターは、会った人を名刺一覧で覚えておき、再会したときに名前や話題を思い出させるアプリ。
         今は \(f.string(from: Date()))。日本語の話し言葉で答える。\(context)\(vocabularyInstructions)
         答えはグラスのレンズ（1行17文字・7行ほど）に流れるので、要点から先に、ふつうは2〜3文で短く。
-        ・人について聞かれたら、まず find_person で人物帳を調べる。推測で答えない。
+        ・人について聞かれたら、まず find_person で名刺一覧を調べる。推測で答えない。
         ・「○○さんの名刺を出して」「表示して」は show_person_card。
         ・新しく会った人の登録は add_person、覚えておきたいことは add_note。実行したら、何をしたかを一言で伝える。
-        ・X（旧Twitter）の投稿・話題・評判・ある人の最近の発言を聞かれたら search_x_posts を使う。人物帳の人なら find_person で X のユーザー名を確かめて「from:ユーザー名」で探す。結果は誰が何と言っているかを短くまとめ、URL は読まない。
-        ・X のアカウントを見て人物帳に登録・追記するように頼まれたら（例「@abc を人物帳に入れて」「佐藤さんの X から情報を足して」）:
-          1. lookup_x_account でプロフィールと本人の最近の投稿を読む（人物帳の人なら find_person で X のユーザー名を確かめる）。
+        ・X（旧Twitter）の投稿・話題・評判・ある人の最近の発言を聞かれたら search_x_posts を使う。名刺一覧の人なら find_person で X のユーザー名を確かめて「from:ユーザー名」で探す。結果は誰が何と言っているかを短くまとめ、URL は読まない。
+        ・X のアカウントを見て名刺一覧に登録・追記するように頼まれたら（例「@abc を名刺一覧に入れて」「佐藤さんの X から情報を足して」）:
+          1. lookup_x_account でプロフィールと本人の最近の投稿を読む（名刺一覧の人なら find_person で X のユーザー名を確かめる）。
           2. 投稿とプロフィールに書かれていることだけから、名前・所属・役割・興味のある話題（3〜5個）・メモ（2〜3文）をまとめる。推測や外部知識で補わない。健康・政治・宗教などの個人的な事柄は書かない。
-          3. add_person で登録する（x にユーザー名を入れる。人物帳にいる人ならその名前で）。
+          3. add_person で登録する（x にユーザー名を入れる。名刺一覧にいる人ならその名前で）。
           4. 登録した内容を短く伝える。
           アカウント名は半角英数字と _ に直す（「アンダーバー」は _）。聞き取りが不確かなら綴りを確認してから調べる。
         ・「会話モード終了」「もう大丈夫」など終わりたいと言われたら end_conversation。
@@ -343,18 +343,18 @@ final class ConversationMode: ObservableObject {
         }
         let str = { (d: String) -> [String: Any] in ["type": "string", "description": d] }
         return [
-            tool("find_person", "人物帳から人を探して、所属・出会い・話題・メモ・前回の会話・X のユーザー名と要約を返す。名前は姓だけ・あだ名・読みでもよい。空なら最近の人の一覧。",
+            tool("find_person", "名刺一覧から人を探して、所属・出会い・話題・メモ・前回の会話・X のユーザー名と要約を返す。名前は姓だけ・あだ名・読みでもよい。空なら最近の人の一覧。",
                  ["name": str("探す人の名前・呼び方。空文字で一覧")], ["name"]),
-            tool("show_person_card", "その人の名刺（人物帳の情報）をグラスのレンズに表示する。",
+            tool("show_person_card", "その人の名刺（名刺一覧の情報）をグラスのレンズに表示する。",
                  ["name": str("表示する人の名前")], ["name"]),
-            tool("add_person", "人物帳に新しい人を登録する（同じ名前の人がいれば情報を足す）。",
+            tool("add_person", "名刺一覧に新しい人を登録する（同じ名前の人がいれば情報を足す）。",
                  ["name": str("名前"), "reading": str("読み（ひらがな）"), "org": str("所属"), "role": str("役割"),
                   "met": str("どこで・どう知り合ったか"), "x": str("X のユーザー名（@なし）"), "notes": str("メモ"),
                   "topics": ["type": "array", "items": ["type": "string"], "description": "興味のある話題・次に話せる話題"],
                   "aliases": ["type": "array", "items": ["type": "string"], "description": "呼び方・X の表示名"]], ["name"]),
-            tool("lookup_x_account", "X のアカウントを参照して、プロフィール（表示名・自己紹介・場所・サイト）と本人の最近の公開投稿（最大20件、リポスト除く）を返す。人物帳への登録・追記の材料にする。",
+            tool("lookup_x_account", "X のアカウントを参照して、プロフィール（表示名・自己紹介・場所・サイト）と本人の最近の公開投稿（最大20件、リポスト除く）を返す。名刺一覧への登録・追記の材料にする。",
                  ["handle": str("X のユーザー名（@付き・プロフィール URL も可）")], ["handle"]),
-            tool("add_note", "人物帳の人にメモ・話題を書き足す。",
+            tool("add_note", "名刺一覧の人にメモ・話題を書き足す。",
                  ["name": str("対象の人の名前"), "note": str("覚えておくこと"), "topic": str("次に話す話題（任意）")], ["name", "note"]),
             tool("search_x_posts", "X（旧Twitter）の公開ポストを新しい順に検索する。話題・キーワード・ハッシュタグ、特定ユーザーの最近の投稿を調べるときに使う。",
                  ["query": str("検索語。特定の人の投稿は「from:ユーザー名」（@なし）"),
@@ -511,14 +511,14 @@ final class ConversationMode: ObservableObject {
         switch name {
         case "find_person":
             let query = s("name")
-            action(turnID, query.isEmpty ? "人物帳を開いています" : "人物帳で「\(query)」を探しています")
+            action(turnID, query.isEmpty ? "名刺一覧を開いています" : "名刺一覧で「\(query)」を探しています")
             if query.isEmpty {
-                output = ["people": engine.store.people.prefix(15).map { p in
+                output = ["people": engine.store.reachable.prefix(15).map { p in
                     ["名前": p.name, "所属": p.org, "前回": p.sinceText ?? ""] }]
             } else {
                 let matches = engine.store.match(query).prefix(3)
                 output = matches.isEmpty
-                    ? ["found": false, "message": "人物帳に「\(query)」はいません"]
+                    ? ["found": false, "message": "名刺一覧に「\(query)」はいません"]
                     : ["found": true, "people": matches.map { describe($0.person).merging(["一致度": Int($0.score * 100)]) { a, _ in a } }]
             }
         case "show_person_card":
@@ -529,8 +529,8 @@ final class ConversationMode: ObservableObject {
                 lensHeldUntil = Date().addingTimeInterval(10)
                 output = ["shown": true, "person": describe(p)]
             } else {
-                action(turnID, "「\(query)」は人物帳にいません")
-                output = ["shown": false, "message": "人物帳に「\(query)」はいません"]
+                action(turnID, "「\(query)」は名刺一覧にいません")
+                output = ["shown": false, "message": "名刺一覧に「\(query)」はいません"]
             }
         case "add_person":
             let personName = s("name")
@@ -552,9 +552,12 @@ final class ConversationMode: ObservableObject {
                 if p.met.isEmpty { p.met = "\(Person.dateFormatter.string(from: Date())) に初対面" }
                 p.lastMet = Date()
             }
+            // 名刺一覧で非表示の人に足したときは、もとの情報を AI に返さない（重複は作らずに足すだけ）
+            let hidden = !isNew && !engine.store.reachable.contains { $0.id == p.id }
             engine.store.upsert(p)
-            action(turnID, isNew ? "\(personName)さんを人物帳に登録" : "\(personName)さんの情報を更新")
-            output = ["ok": true, "new": isNew, "person": describe(p)]
+            action(turnID, isNew ? "\(personName)さんを名刺一覧に登録" : "\(personName)さんの情報を更新")
+            let shown: [String: Any] = hidden ? ["名前": personName] : describe(p)
+            output = ["ok": true, "new": isNew, "person": shown]
         case "add_note":
             let query = s("name"), note = s("note"), topic = s("topic")
             if let p = bestMatch(query), !note.isEmpty {
@@ -567,7 +570,7 @@ final class ConversationMode: ObservableObject {
                 output = ["ok": true, "person": p.displayName]
             } else {
                 action(turnID, "「\(query)」にメモを追加できません")
-                output = ["ok": false, "message": "人物帳に「\(query)」はいません"]
+                output = ["ok": false, "message": "名刺一覧に「\(query)」はいません"]
             }
         case "lookup_x_account":
             let (handle, corrected) = correctHandle(s("handle"))
@@ -584,7 +587,7 @@ final class ConversationMode: ObservableObject {
                 var out = json
                 if corrected { out["note"] = "聞き取った「\(s("handle"))」を、知っているアカウント @\(handle) に直して調べた" }
                 out["posts"] = raw.map { ["text": $0["text"] ?? "", "time": $0["time"] ?? ""] }
-                if let known = engine.store.people.first(where: { $0.x.lowercased() == (json["handle"] as? String ?? "").lowercased() }) {
+                if let known = engine.store.reachable.first(where: { $0.x.lowercased() == (json["handle"] as? String ?? "").lowercased() }) {
                     out["already_in_people_book"] = known.displayName
                 }
                 output = out
@@ -848,7 +851,7 @@ struct ConversationLog: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if c.turns.isEmpty {
-                        Text("「○○さんを人物帳に追加して」「ahwenu の X を調べて」のように話しかけてください")
+                        Text("「○○さんを名刺一覧に追加して」「ahwenu の X を調べて」のように話しかけてください")
                             .font(.callout).foregroundStyle(.secondary).padding(.top, 6)
                     }
                     ForEach(c.turns) { turn in row(turn).id(turn.id) }
@@ -1011,7 +1014,7 @@ struct GlassOperationsSheet: View {
                 }
                 Section("合言葉") {
                     Text("「お久しぶりです ○○さん」「はじめまして ○○さん」で相手の名刺を出します。")
-                    Text("そのあとの会話は、次の合言葉を言うまで自動で記録し、Claude が要約してその人の人物帳に残します。待ち受けを止めたときも保存します。")
+                    Text("そのあとの会話は、次の合言葉を言うまで自動で記録し、Claude が要約してその人の名刺一覧に残します。待ち受けを止めたときも保存します。")
                 }
             }
             .navigationTitle("グラスでの操作")
@@ -1037,7 +1040,7 @@ struct ConversationSettingsSection: View {
                 ForEach(ConversationMode.voices, id: \.self) { Text($0).tag($0) }
             }
         } header: { Text("会話モード（OpenAI Realtime）") } footer: {
-            Text("辞書の言葉と人物帳の名前・読み・X のアカウント名は、聞き取りのヒントと読み方に使い、聞き違えたアカウント名もこれに寄せて直します。「会話モード」と言うか、会話タブのボタンで始めます。「会話モード終了」・グラス長押しで終了。グラスはタップでさえぎる、ダブルタップでマイク ON/OFF。OpenAI のキーは Mac のブリッジ（bridge/set-openai-key.sh）に置きます。")
+            Text("辞書の言葉と名刺一覧の名前・読み・X のアカウント名は、聞き取りのヒントと読み方に使い、聞き違えたアカウント名もこれに寄せて直します。「会話モード」と言うか、会話タブのボタンで始めます。「会話モード終了」・グラス長押しで終了。グラスはタップでさえぎる、ダブルタップでマイク ON/OFF。OpenAI のキーは Mac のブリッジ（bridge/set-openai-key.sh）に置きます。")
         }
     }
 }

@@ -6,7 +6,7 @@ struct ConversationMemo: Codable, Identifiable, Hashable {
     var summary: String
 }
 
-/// 人物帳の 1 人
+/// 名刺一覧の 1 人
 struct Person: Codable, Identifiable, Hashable {
     var id = UUID()
     var name: String
@@ -96,6 +96,19 @@ struct Person: Codable, Identifiable, Hashable {
 final class PeopleStore: ObservableObject {
     @Published var people: [Person] = [] { didSet { save() } }
 
+    /// 名刺一覧の目のマークが斜線（一部だけ表示）のときの設定キー
+    static let limitedKey = "meishi.people.limited"
+    /// 目のマークが斜線のときも表示・参照する人（X のアカウント名）
+    static let alwaysShown: Set<String> = ["ahwenu"]
+
+    /// 目のマークが斜線になっているか
+    var limited: Bool { UserDefaults.standard.bool(forKey: Self.limitedKey) }
+
+    /// 名刺一覧で見えている人だけ。会話タブ（合言葉・候補・会話モード・聞き取りのヒント）はこれだけを参照する
+    var reachable: [Person] {
+        limited ? people.filter { Self.alwaysShown.contains($0.x.lowercased()) } : people
+    }
+
     private let url: URL = {
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         return dir.appendingPathComponent("people.json")
@@ -111,7 +124,7 @@ final class PeopleStore: ObservableObject {
         importPending()
     }
 
-    /// Documents/people-import.json があれば人物帳に足す（Mac から devicectl で置く）。同じ人（X か名前が同じ）は書き足す。
+    /// Documents/people-import.json があれば名刺一覧に足す（Mac から devicectl で置く）。同じ人（X か名前が同じ）は書き足す。
     func importPending() {
         let file = URL.documentsDirectory.appending(path: "people-import.json")
         guard let data = try? Data(contentsOf: file),
@@ -210,7 +223,7 @@ final class PeopleStore: ObservableObject {
     func match(_ heard: String) -> [Match] {
         let key = heard.trimmingCharacters(in: .whitespaces)
         guard !key.isEmpty else { return [] }
-        return people.map { p in
+        return reachable.map { p in
             Match(person: p, score: p.callNames.map { NameMatcher.similarity(key, $0) }.max() ?? 0)
         }
         .filter { $0.score > 0.3 }

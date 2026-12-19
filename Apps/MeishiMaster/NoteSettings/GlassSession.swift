@@ -320,7 +320,7 @@ final class GlassSession: ObservableObject {
         case .fontSmaller: stepFontSize(-1)
         case .displayOff: displayOn = false; render()
         case .displayOn: displayOn = true; render()
-        case .menu: glass.showRows(["名刺マスター", "人物帳・設定・調整", "表示・質問・次・戻る", "開始・停止・ホーム"])
+        case .menu: glass.showRows(["名刺マスター", "名刺一覧・設定・調整", "表示・質問・次・戻る", "開始・停止・ホーム"])
         case .mode("usage"), .usage:
             UserDefaults.standard.set(true, forKey: "usage.showTab")
             Task { await Task.yield(); nav.open("usage"); await usage.refresh(); let lines = usage.glassLines(); glass.showRows(lines.isEmpty ? ["使用量データなし"] : lines) }
@@ -375,8 +375,11 @@ final class GlassSession: ObservableObject {
             let w = min(splash.width, 576), h = min(splash.height, 360)
             let x = min(576 - w, max(0, viewport.offsetX + (viewport.width - w) / 2))
             let y = min(360 - h, max(0, viewport.offsetY + (viewport.height - h) / 2))
-            cm.sendCanvasImage(id: 0, x: Int32(x), y: Int32(y), width: Int32(w), height: Int32(h), grayscale: Pixels.gray(splash))
+            // 画像は何パケットにも分けて送られ、途中で別の送信が入るとグラスが受信中の画像を捨てる。
+            // なので右上の表示を先に描き、画像は最後に送る。送っている間は右上の書き換えも待つ
             drawStatus()
+            cm.sendCanvasImage(id: 0, x: Int32(x), y: Int32(y), width: Int32(w), height: Int32(h), grayscale: Pixels.gray(splash))
+            holdStatus(for: splash)
             return
         }
         let rows = cutIn ? ["▶ PERSONA ◀", "聞いています…"] : glass.mirror
@@ -422,7 +425,24 @@ final class GlassSession: ObservableObject {
         (cutIn == false && glass.portrait != nil && glass.portraitRow == 0) || shownRowCount > Int(Self.statusID)
     }
 
+    /// 画像を送っている間は右上の表示（電池）を書き換えない。この時刻を過ぎたら描き直す
+    private var statusHeldUntil = Date.distantPast
+    private var statusResume: Task<Void, Never>?
+
+    /// 画像の大きさから、送り終わるまでの目安の時間だけ右上の書き換えを止める
+    private func holdStatus(for image: CGImage) {
+        let seconds = min(30, 3 + Double(image.width * image.height) / 8000)
+        statusHeldUntil = Date().addingTimeInterval(seconds)
+        statusResume?.cancel()
+        statusResume = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            self?.drawStatus()
+        }
+    }
+
     private func drawStatus() {
+        guard Date() >= statusHeldUntil else { return }
         guard isConnected, displayOn, !statusHidden, let cm = glass.commandManager else { return }
         // キャンバスは 576×360。はみ出す値は SDK が受け付けないので収める
         let x = min(575, max(0, viewport.offsetX + viewport.width - 8 - statusWidth))
@@ -456,6 +476,7 @@ final class GlassSession: ObservableObject {
         if let photo {
             cm.sendCanvasImage(id: 0, x: Int32(viewport.offsetX + viewport.width - 8 - photo.width), y: Int32(viewport.offsetY + photoRow * textPitch + 4),
                                width: Int32(photo.width), height: Int32(photo.height), grayscale: Pixels.gray(photo))
+            holdStatus(for: photo)
         }
     }
 }

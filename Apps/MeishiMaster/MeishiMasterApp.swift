@@ -29,7 +29,7 @@ struct MeishiMasterApp: App {
         WindowGroup {
             TabView(selection: $navigator.tab) {
                 LiveView().tabItem { Label("会話", systemImage: "person.wave.2") }.tag("connect")
-                PeopleListView().tabItem { Label("人物帳", systemImage: "person.crop.rectangle.stack") }.tag("people")
+                PeopleListView().tabItem { Label("名刺一覧", systemImage: "person.crop.rectangle.stack") }.tag("people")
                 SettingsView().tabItem { Label("設定", systemImage: "gearshape") }.tag("settings")
                 if usage {
                     UsageView().environmentObject(settings.usage)
@@ -92,7 +92,7 @@ struct MeishiMasterApp: App {
                         await snapshot(page + String(index))
                     }
                 }
-                voice.executeSpoken("人物帳")
+                voice.executeSpoken("名刺一覧")
                 assert(navigator.tab == "people")
                 voice.executeSpoken("設定")
                 assert(navigator.tab == "settings")
@@ -451,7 +451,7 @@ struct Waveform: View {
     }
 }
 
-// MARK: - 人物帳
+// MARK: - 名刺一覧
 
 struct PeopleListView: View {
     @EnvironmentObject var engine: RecallEngine
@@ -460,13 +460,10 @@ struct PeopleListView: View {
     @State private var importing = false
     @State private var query = ""
     /// 目のマークに斜線（true）のときは、決まった人だけを表示する
-    @AppStorage("meishi.people.limited") private var limited = false
-
-    /// 目のマークに斜線のときも表示する人（X のアカウント名）
-    static let alwaysShown: Set<String> = ["ahwenu"]
+    @AppStorage(PeopleStore.limitedKey) private var limited = false
 
     private var visiblePeople: [Person] {
-        limited ? store.people.filter { Self.alwaysShown.contains($0.x.lowercased()) } : store.people
+        limited ? store.people.filter { PeopleStore.alwaysShown.contains($0.x.lowercased()) } : store.people
     }
 
     var filtered: [Person] {
@@ -510,7 +507,7 @@ struct PeopleListView: View {
                 }
             }
             .searchable(text: $query, prompt: "名前・会社で検索")
-            .navigationTitle("人物帳 \(visiblePeople.count)人")
+            .navigationTitle("名刺一覧 \(visiblePeople.count)人")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(limited ? "全員を表示する" : "3人だけ表示する",
@@ -584,7 +581,7 @@ enum KanaIndex {
     static func sortKey(_ p: Person) -> String { reading(p) }
 }
 
-/// 人物帳の右端に出す五十音の索引。タップ・なぞるとその行へ飛ぶ。
+/// 名刺一覧の右端に出す五十音の索引。タップ・なぞるとその行へ飛ぶ。
 struct KanaIndexBar: View {
     let available: Set<String>
     let jump: (String) -> Void
@@ -628,7 +625,7 @@ struct KanaIndexBar: View {
     }
 }
 
-/// 人物帳の行の左に出すアイコン。X のアイコン → connpass などの写真 → 名前の頭文字の順
+/// 名刺一覧の行の左に出すアイコン。X のアイコン → connpass などの写真 → 名前の頭文字の順
 struct PersonIcon: View {
     let person: Person
     var size: CGFloat = 40
@@ -737,7 +734,7 @@ struct PersonEditor: View {
     }
 }
 
-/// 名刺の文字、イベントの参加者メモ、SNS のプロフィールなどを貼ると、Claude が人物帳の形にする
+/// 名刺の文字、イベントの参加者メモ、SNS のプロフィールなどを貼ると、Claude が名刺一覧の形にする
 struct ImportView: View {
     @EnvironmentObject var store: PeopleStore
     @Environment(\.dismiss) private var dismiss

@@ -16,7 +16,7 @@ final class Navigator: ObservableObject {
     }
 
     nonisolated static let modes: [Mode] = [
-        Mode(id: "people", title: "人物帳", words: ["人物帳", "名刺"], tab: "people"),
+        Mode(id: "people", title: "名刺一覧", words: ["名刺一覧", "人物帳", "名刺"], tab: "people"),
         Mode(id: "display", title: "グラスの表示", words: ["表示設定"], tab: "settings"),
         Mode(id: "voice", title: "音声操作", words: ["音声操作"], tab: "settings"),
         Mode(id: "adjust", title: "調整", words: ["調整", "位置合わせ"], tab: "settings"),

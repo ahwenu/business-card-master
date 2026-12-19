@@ -21,7 +21,7 @@ final class GlassShots: ObservableObject {
     /// 書き換えが止まってから撮るまでの待ち時間
     static let settle: Duration = .milliseconds(1200)
     /// 画像を送ったときの待ち時間。転送中に撮ると転送が途切れて画像が出なくなるため、届き終わるまで待つ
-    static let settleImage: Duration = .seconds(9)
+    static let settleImage: Duration = .seconds(25)
     /// 画像は届くまで数秒かかるので、撮ったあと少ししてもう 1 枚確かめる（同じ画面なら保存しない）
     static let followUp: Duration = .seconds(5)
 
@@ -64,13 +64,32 @@ final class GlassShots: ObservableObject {
     func attach(_ glass: Glass) {
         self.glass = glass
         glass.onScreenChanged = { [weak self] withImage in self?.screenChanged(withImage: withImage) }
+        if Self.singleShotOnly {
+            Task { [weak self, weak glass] in
+                if ProcessInfo.processInfo.arguments.contains("-testImage") {
+                    // 動作確認用: 30 秒後に 64×64 の白い四角を置いてみる
+                    try? await Task.sleep(for: .seconds(30))
+                    if let title = TitleLens.glassImage() {
+                        glass?.commandManager?.sendCanvasImage(id: 0, x: Int32((576 - title.width) / 2), y: Int32((360 - title.height) / 2),
+                                                               width: Int32(title.width), height: Int32(title.height), grayscale: Pixels.gray(title))
+                    }
+                    try? await Task.sleep(for: .seconds(30))
+                } else {
+                    try? await Task.sleep(for: .seconds(60))
+                }
+                await self?.capture()
+            }
+        }
     }
 
     /// 画面が書き換わった。しばらく書き換えが止まったら撮る
     private var imagePending = false
 
+    /// 動作確認用: 起動引数 -singleGlassShot のときは、画面が変わっても撮らず、起動 60 秒後に 1 枚だけ撮る
+    static let singleShotOnly = ProcessInfo.processInfo.arguments.contains("-singleGlassShot")
+
     func screenChanged(withImage: Bool = false) {
-        guard enabled, let glass else { return }
+        guard enabled, !Self.singleShotOnly, let glass else { return }
         if glass.isConnected != wasConnected {
             wasConnected = glass.isConnected
             // つなぎ直したら、撮れるかどうかをもう一度試す
@@ -88,7 +107,8 @@ final class GlassShots: ObservableObject {
             self?.imagePending = false
             await self?.capture()
             // 画面が変わらないままなら、もう 1 枚（画像の転送が遅れて写っていなかったとき用）
-            try? await Task.sleep(for: Self.followUp)
+            // 画像のときは遅れて届くことがあるので、少し長めにおいてからもう 1 枚
+            try? await Task.sleep(for: wait == Self.settleImage ? .seconds(35) : Self.followUp)
             guard !Task.isCancelled else { return }
             await self?.capture()
         }
