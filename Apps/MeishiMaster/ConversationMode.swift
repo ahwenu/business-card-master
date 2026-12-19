@@ -650,37 +650,100 @@ final class ConversationMode: ObservableObject {
 
 // MARK: - 画面
 
-/// グラスの表示領域と同じ形（576×360）の枠。黒地に緑の文字、縁は細いグラデーション。
+/// グラスの表示領域と同じ形（576×360）の枠。ガラスのような縁、四隅の緑の括弧、目盛り、中央の照準。
 struct GlassFrame<Content: View>: View {
     var label = "LENS"
     var live = false
+    var crosshair = false
     @ViewBuilder var content: Content
 
     var body: some View {
         content
+            .padding(.horizontal, 30).padding(.vertical, 26)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(RadialGradient(colors: [Color(red: 0.03, green: 0.09, blue: 0.06), .black],
-                                         center: .topLeading, startRadius: 10, endRadius: 420))
+                ZStack {
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .fill(LinearGradient(colors: [Color(red: 0.11, green: 0.13, blue: 0.13), Color(red: 0.03, green: 0.04, blue: 0.04)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .fill(RadialGradient(colors: [.white.opacity(0.07), .clear], center: UnitPoint(x: 0.25, y: 0.2),
+                                             startRadius: 4, endRadius: 220))
+                }
             )
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(LensDecor(label: label, live: live, crosshair: crosshair))
+            .overlay(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.08), .white.opacity(0.2)],
+                                                 startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.5)
+            )
             .overlay(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(LinearGradient(colors: [Brew.lens.opacity(0.55), Brew.caramel.opacity(0.35), .white.opacity(0.06)],
-                                                 startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2)
+                    .strokeBorder(.white.opacity(0.06), lineWidth: 1).padding(6)
             )
-            .overlay(alignment: .bottomTrailing) {
-                HStack(spacing: 4) {
-                    if live { Circle().fill(Brew.lens).frame(width: 5, height: 5) }
-                    Text(label)
-                }
-                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                .foregroundStyle(Brew.lens.opacity(0.5))
-                .padding(8)
-            }
-            .shadow(color: Brew.lens.opacity(live ? 0.18 : 0.06), radius: 14)
+            .shadow(color: Brew.lens.opacity(live ? 0.22 : 0.08), radius: 18)
             .aspectRatio(576.0 / 360.0, contentMode: .fit)
+    }
+}
+
+/// 枠の飾り：四隅の括弧・上下左右の目盛り・中央の照準・左上のラベル
+private struct LensDecor: View {
+    var label: String
+    var live: Bool
+    var crosshair: Bool
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Canvas { ctx, size in
+                let inset: CGFloat = 16, len: CGFloat = 26
+                let w = size.width, h = size.height
+                var corners = Path()
+                for (x, y, dx, dy) in [(inset, inset, 1.0, 1.0), (w - inset, inset, -1.0, 1.0),
+                                       (inset, h - inset, 1.0, -1.0), (w - inset, h - inset, -1.0, -1.0)] {
+                    corners.move(to: CGPoint(x: x, y: y + dy * len))
+                    corners.addLine(to: CGPoint(x: x, y: y + dy * 6))
+                    corners.addQuadCurve(to: CGPoint(x: x + dx * 6, y: y), control: CGPoint(x: x, y: y))
+                    corners.addLine(to: CGPoint(x: x + dx * len, y: y))
+                }
+                var glowing = ctx
+                glowing.addFilter(.shadow(color: Brew.lens.opacity(0.8), radius: 5))
+                glowing.stroke(corners, with: .color(Brew.lens.opacity(live ? 1 : 0.6)),
+                               style: StrokeStyle(lineWidth: 3, lineCap: .round))
+
+                // 目盛り（上下は横に、左右は縦に並ぶ）
+                var ticks = Path()
+                let n = 18
+                let span = w * 0.36
+                for i in 0...n {
+                    let x = w / 2 - span / 2 + span * CGFloat(i) / CGFloat(n)
+                    let long: CGFloat = i % 6 == 0 ? 9 : 5
+                    ticks.move(to: CGPoint(x: x, y: 8)); ticks.addLine(to: CGPoint(x: x, y: 8 + long))
+                    ticks.move(to: CGPoint(x: x, y: h - 8)); ticks.addLine(to: CGPoint(x: x, y: h - 8 - long))
+                }
+                let vspan = h * 0.36
+                for i in 0...10 {
+                    let y = h / 2 - vspan / 2 + vspan * CGFloat(i) / 10
+                    let long: CGFloat = i % 5 == 0 ? 9 : 5
+                    ticks.move(to: CGPoint(x: 8, y: y)); ticks.addLine(to: CGPoint(x: 8 + long, y: y))
+                    ticks.move(to: CGPoint(x: w - 8, y: y)); ticks.addLine(to: CGPoint(x: w - 8 - long, y: y))
+                }
+                ctx.stroke(ticks, with: .color(.white.opacity(0.22)), lineWidth: 1)
+
+                if crosshair {
+                    var plus = Path()
+                    plus.move(to: CGPoint(x: w / 2 - 9, y: h / 2)); plus.addLine(to: CGPoint(x: w / 2 + 9, y: h / 2))
+                    plus.move(to: CGPoint(x: w / 2, y: h / 2 - 9)); plus.addLine(to: CGPoint(x: w / 2, y: h / 2 + 9))
+                    ctx.stroke(plus, with: .color(.white.opacity(0.18)), lineWidth: 1)
+                }
+            }
+            Text(label)
+                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.4))
+                .padding(.leading, 30).padding(.top, 22)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

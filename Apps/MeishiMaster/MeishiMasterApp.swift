@@ -105,21 +105,9 @@ struct MeishiMasterApp: App {
 
 struct LiveView: View {
     @EnvironmentObject var engine: RecallEngine
-    @State private var testText = "お久しぶりです、佐藤さん"
-    @State private var showOperations = false
 
     var body: some View {
-        // ページ全体はスクロールさせない。長いものは枠の中でスクロールする
-        LiveContent(engine: engine, conversation: engine.conversation, testText: $testText)
-            .navigationTitle("名刺マスター")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("グラスでの操作", systemImage: "info.circle") { showOperations = true }
-                }
-            }
-            .sheet(isPresented: $showOperations) { GlassOperationsSheet() }
-            .embedInNavigation()
+        LiveContent(engine: engine, conversation: engine.conversation)
     }
 }
 
@@ -128,114 +116,220 @@ private struct LiveContent: View {
     @ObservedObject var conversation: ConversationMode
     @ObservedObject var listener: Listener
     @ObservedObject var glass = Glass.shared
-    @Binding var testText: String
+    @State private var showOperations = false
+    @State private var showTyping = false
+    @State private var testText = "お久しぶりです、佐藤さん"
+    /// 波形用に直近の声の大きさを貯める
+    @State private var samples = Array(repeating: 0.0, count: 90)
+    private let tick = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
 
-    init(engine: RecallEngine, conversation: ConversationMode, testText: Binding<String>) {
+    init(engine: RecallEngine, conversation: ConversationMode) {
         self.engine = engine
         self.conversation = conversation
         self.listener = engine.listener
-        _testText = testText
     }
 
     private var talking: Bool { conversation.active || conversation.connecting }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            GlassPill()
+        // ページ全体はスクロールさせない。長いものは枠の中でスクロールする
+        VStack(alignment: .leading, spacing: 14) {
+            header
             if talking {
                 ConversationStatusLine(c: conversation)
                 ConversationLive(c: conversation)
                 ConversationLog(c: conversation).frame(maxHeight: .infinity)
                 ConversationControls(c: conversation)
             } else {
-                GlassFrame(label: "LENS 576×360", live: glass.isConnected) {
-                    if engine.showsTitle {
-                        TitleLens()
-                    } else {
-                        LensMirror(placeholder: "「お久しぶりです ○○さん」と話しかけると、こことグラスに相手の情報が出ます")
-                    }
+                GlassFrame(label: "LENS 576×360", live: glass.isConnected, crosshair: true) {
+                    if engine.showsTitle { TitleLens() } else { LensRows() }
                 }
-                if let c = engine.choice { choiceCard(c).frame(maxHeight: .infinity, alignment: .top) } else { listeningCard }
-                HStack(spacing: 8) {
-                    Image(systemName: "text.bubble").foregroundStyle(.secondary)
-                    TextField("お久しぶりです、○○さん", text: $testText)
-                    Button("試す") { engine.simulate(testText) }
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Brew.caramel)
+                if let c = engine.choice {
+                    choiceCard(c).frame(maxHeight: .infinity, alignment: .top)
+                } else {
+                    voiceCard
                 }
-                .padding(.horizontal, 14).padding(.vertical, 11)
-                .background(Color(.secondarySystemBackground), in: Capsule())
-                HStack(spacing: 12) {
-                    modeCard(title: listener.isRunning ? "止める" : "待ち受け",
-                             subtitle: listener.isRunning ? "聞き取り中" : "名前で名刺を出す",
-                             icon: listener.isRunning ? "stop.fill" : "ear",
-                             tint: listener.isRunning ? .red : Brew.caramel) {
-                        Task { listener.isRunning ? engine.stop() : await engine.start() }
-                    }
-                    modeCard(title: "会話モード", subtitle: "AI と話して操作", icon: "waveform", tint: Brew.lens) {
-                        Task { await conversation.start() }
-                    }
-                }
+                bottomButtons
             }
         }
-        .padding(.horizontal)
+        .padding(.horizontal, 18)
+        .padding(.top, 6)
         .padding(.bottom, 8)
+        .background(
+            LinearGradient(colors: [Color(red: 0.07, green: 0.08, blue: 0.09), .black], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+        )
         .animation(.snappy, value: talking)
+        .onReceive(tick) { _ in
+            let base = talking ? (conversation.muted ? 0 : conversation.level) : (listener.isRunning ? listener.level : 0)
+            let v = base > 0.002 ? base * Double.random(in: 0.5...1.4) : 0
+            samples.removeFirst()
+            samples.append(v)
+        }
+        .sheet(isPresented: $showOperations) { GlassOperationsSheet() }
+        .sheet(isPresented: $showTyping) { typingSheet }
     }
 
-    /// 聞き取りの状態と、最近聞き取った文。残りの高さいっぱいに広がり、中だけスクロールする
-    private var listeningCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                LevelBars(level: listener.isRunning ? (listener.partial.isEmpty ? 0.05 : 0.3) : 0,
-                          tint: listener.isRunning ? Brew.caramel : .secondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(listener.isRunning ? (listener.partial.isEmpty ? "聞いています…" : listener.partial) : "待ち受けは止まっています")
-                        .font(.callout.weight(.medium)).lineLimit(1)
-                    Text(engine.status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+    // MARK: 見出し
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Text("名刺マスター")
+                .font(.system(size: 30, weight: .heavy))
+                .lineLimit(1).minimumScaleFactor(0.7)
+            Spacer(minLength: 4)
+            connectionPill
+            Button("グラスでの操作", systemImage: "info.circle") { showOperations = true }
+                .labelStyle(.iconOnly).font(.title2).foregroundStyle(.gray).buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder private var connectionPill: some View {
+        let label = HStack(spacing: 6) {
+            Circle().fill(glass.isConnected ? Brew.lens : .red).frame(width: 7, height: 7)
+                .shadow(color: glass.isConnected ? Brew.lens : .clear, radius: 3)
+            Image(systemName: "eyeglasses").font(.caption)
+            Text(glass.isConnected ? "\(glass.deviceName) 接続中" : (glass.isPaused ? "譲っています" : "SABERA 未接続"))
+                .font(.caption.weight(.medium)).lineLimit(1)
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(Color.white.opacity(0.06), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.12)))
+        if glass.isConnected {
+            Menu {
+                Button("ほかのアプリに譲る", systemImage: "arrow.left.arrow.right") { glass.pause() }
+                Button("切断", systemImage: "xmark", role: .destructive) { glass.disconnect() }
+            } label: { label }
+            .tint(.gray)
+        } else {
+            Button { glass.connect() } label: { label }
+                .buttonStyle(.plain)
+                .disabled(glass.isSelecting)
+                .accessibilityHint("タップしてグラスにつなぐ")
+        }
+    }
+
+    // MARK: 音声カード（波形・状態・聞き取った言葉）
+
+    private var voiceCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Waveform(samples: samples)
+                .frame(height: 64)
+            Divider().overlay(Color.white.opacity(0.08))
+            HStack(spacing: 8) {
+                Circle().fill(listener.isRunning ? Brew.lens : .gray).frame(width: 8, height: 8)
+                    .shadow(color: listener.isRunning ? Brew.lens : .clear, radius: 3)
+                Text(listener.isRunning ? "聞いています…" : "待ち受けは止まっています")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(listener.isRunning ? Brew.lens : .secondary)
+                Spacer(minLength: 4)
+                if let cap = engine.capture {
+                    Text("会話記録中・\(cap.lines.count)文")
+                        .font(.caption2.weight(.semibold)).foregroundStyle(Color(red: 1, green: 0.45, blue: 0.45))
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(Color.red.opacity(0.15), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.red.opacity(0.45)))
+                    Button("保存") { Task { await engine.flushCapture() } }
+                        .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
                 }
-                Spacer(minLength: 0)
             }
             if let e = listener.error ?? conversation.error {
                 Text(e).font(.caption).foregroundStyle(.red).lineLimit(2)
             }
-            if let cap = engine.capture, let p = engine.store.person(cap.personID) {
-                HStack(spacing: 8) {
-                    Image(systemName: "record.circle").foregroundStyle(.red)
-                    Text("\(p.displayName)さんとの会話を記録中（\(cap.lines.count)文）")
-                        .font(.caption.weight(.semibold)).lineLimit(1)
-                    Spacer(minLength: 0)
-                    Button("保存して終える") { Task { await engine.flushCapture() } }
-                        .font(.caption.weight(.semibold)).foregroundStyle(Brew.caramel)
-                }
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(Color.red.opacity(0.1), in: Capsule())
-            }
-            Divider().opacity(0.5)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
-                        if listener.log.isEmpty {
-                            Text("聞き取った言葉がここに並びます").font(.caption).foregroundStyle(.tertiary)
+                        if heardLines.isEmpty {
+                            Text(listener.isRunning ? "「お久しぶりです ○○さん」と話しかけてください" : engine.status)
+                                .font(.callout).foregroundStyle(.tertiary)
                         }
-                        ForEach(Array(listener.log.suffix(40).enumerated()), id: \.offset) { _, line in
-                            Text(line).font(.footnote).foregroundStyle(.secondary)
+                        ForEach(Array(heardLines.enumerated()), id: \.offset) { _, line in
+                            Text("「\(line)」").font(.callout).foregroundStyle(.primary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        Color.clear.frame(height: 1).id("logEnd")
+                        Color.clear.frame(height: 1).id("end")
                     }
                 }
                 .scrollIndicators(.visible)
-                .onChange(of: listener.log.count) { _, _ in proxy.scrollTo("logEnd", anchor: .bottom) }
+                .onChange(of: heardLines) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
             }
             .frame(maxHeight: .infinity)
         }
+        .padding(16)
         .frame(maxHeight: .infinity, alignment: .top)
-        .padding(14)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.08)))
+        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.1)))
     }
 
-    /// 近い人の候補。グラスでは顔の向き、ここではタップでえらぶ
+    /// 最近聞き取った言葉（確定した文＋話している途中の文）
+    private var heardLines: [String] {
+        var lines = Array(listener.log.suffix(30))
+        if !listener.partial.isEmpty { lines.append(listener.partial) }
+        return lines
+    }
+
+    // MARK: 下のボタン
+
+    private var bottomButtons: some View {
+        HStack(spacing: 10) {
+            pillButton(title: listener.isRunning ? "待ち受け中" : "待ち受け", subtitle: "名前で名刺を表示",
+                       icon: "ear", tint: Brew.caramel, active: listener.isRunning) {
+                Task { listener.isRunning ? engine.stop() : await engine.start() }
+            }
+            pillButton(title: "AI会話", subtitle: "声で操作・検索", icon: "waveform", tint: Brew.lens, active: false) {
+                Task { await conversation.start() }
+            }
+            Button { showTyping = true } label: {
+                Image(systemName: "keyboard").font(.title3).foregroundStyle(.gray)
+                    .frame(width: 54, height: 54)
+                    .background(Color.white.opacity(0.06), in: Circle())
+                    .overlay(Circle().strokeBorder(.white.opacity(0.14)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("文字で試す")
+        }
+    }
+
+    private func pillButton(title: String, subtitle: String, icon: String, tint: Color, active: Bool,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.system(size: 22, weight: .semibold)).foregroundStyle(tint)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.subheadline.weight(.bold)).foregroundStyle(.primary)
+                    Text(subtitle).font(.caption2).foregroundStyle(.secondary)
+                }
+                .lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16).frame(height: 58)
+            .background(tint.opacity(active ? 0.22 : 0.08), in: Capsule())
+            .overlay(Capsule().strokeBorder(tint.opacity(active ? 1 : 0.75), lineWidth: active ? 2 : 1.5))
+            .shadow(color: tint.opacity(active ? 0.5 : 0.25), radius: active ? 12 : 6)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var typingSheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("文字で試す").font(.headline)
+            HStack {
+                TextField("お久しぶりです、○○さん", text: $testText)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { engine.simulate(testText); showTyping = false }
+                Button("試す") { engine.simulate(testText); showTyping = false }
+                    .buttonStyle(.borderedProminent).tint(Brew.caramel)
+            }
+        }
+        .padding(20)
+        .presentationDetents([.height(150)])
+    }
+
+    // MARK: 近い人の候補
+
     private func choiceCard(_ c: RecallEngine.Choice) -> some View {
         let page = Array(c.people.dropFirst(c.offset).prefix(4))
         return VStack(alignment: .leading, spacing: 8) {
@@ -261,7 +355,7 @@ private struct LiveContent: View {
                             Spacer(minLength: 0)
                         }
                         .padding(8)
-                        .background(Color(.tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }
@@ -273,66 +367,76 @@ private struct LiveContent: View {
                 .font(.caption.weight(.semibold)).foregroundStyle(Brew.caramel)
             }
         }
-        .padding(14)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(16)
+        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Brew.lens.opacity(0.3)))
-    }
-
-    private func modeCard(title: String, subtitle: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 10) {
-                Image(systemName: icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(tint)
-                    .frame(width: 40, height: 40).background(tint.opacity(0.16), in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.headline).foregroundStyle(.primary)
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(tint.opacity(0.35)))
-        }
-        .buttonStyle(.plain)
     }
 }
 
-/// 会話タブ上部の、グラスの接続状態を 1 行で出すピル
-private struct GlassPill: View {
+/// グラスに出ている行を、名刺らしく見せる（1 行目は名前として大きく、2 行目は所属）
+private struct LensRows: View {
     @ObservedObject var glass = Glass.shared
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: glass.isConnected ? "eyeglasses" : "eyeglasses.slash")
-                .foregroundStyle(glass.isConnected ? Brew.lens : .secondary)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(glass.isConnected ? glass.deviceName : (glass.isPaused ? "ほかのアプリに譲っています" : "グラス未接続"))
-                    .font(.subheadline.weight(.semibold)).lineLimit(1)
-                if let e = glass.lastError { Text(e).font(.caption2).foregroundStyle(.red).lineLimit(1) }
-                else if let g = glass.lastGesture { Text("最後の操作: \(g)").font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+        let rows = glass.mirror
+        VStack(alignment: .leading, spacing: 4) {
+            if rows.isEmpty {
+                Text("「お久しぶりです ○○さん」と話しかけると、こことグラスに相手の情報が出ます")
+                    .font(.callout).foregroundStyle(.gray)
             }
-            Spacer(minLength: 0)
-            if glass.isConnected {
-                Menu {
-                    Button("ほかのアプリに譲る", systemImage: "arrow.left.arrow.right") { glass.pause() }
-                    Button("切断", systemImage: "xmark", role: .destructive) { glass.disconnect() }
-                } label: { Image(systemName: "ellipsis").font(.subheadline.weight(.bold)).frame(width: 28, height: 28) }
-            } else {
-                Button(glass.isPaused ? "再開" : "接続") { glass.connect() }
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 14).padding(.vertical, 6)
-                    .background(Brew.caramel, in: Capsule()).foregroundStyle(.white)
-                    .disabled(glass.isSelecting)
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                Text(row.isEmpty ? " " : row)
+                    .font(index == 0 ? .system(size: 22, weight: .bold, design: .rounded)
+                          : .system(size: index == 1 ? 14 : 14, weight: .medium, design: .rounded))
+                    .foregroundStyle(index == 1 ? Brew.lens.opacity(0.75) : Brew.lens)
+                    .shadow(color: Brew.lens.opacity(index == 0 ? 0.5 : 0.25), radius: 4)
+                    .lineLimit(1)
+                    .padding(.bottom, index == 1 ? 6 : 0)
             }
         }
-        .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 8)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(glass.isConnected ? Brew.lens.opacity(0.35) : .white.opacity(0.08)))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .overlay(alignment: .topTrailing) {
+            if let portrait = glass.portrait {
+                Image(portrait, scale: 1, label: Text("プロフィール画像"))
+                    .resizable().interpolation(.none).scaledToFit()
+                    .colorMultiply(Brew.lens)
+                    .frame(width: 46, height: 46)
+                    .padding(4)
+                    .background(Brew.lens.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Brew.lens.opacity(0.5)))
+            }
+        }
     }
 }
 
-private extension View {
-    func embedInNavigation() -> some View { NavigationStack { self } }
+/// 声の大きさの波形。真ん中の線から上下に伸びる棒。左が古く右が新しい
+struct Waveform: View {
+    var samples: [Double]
+
+    var body: some View {
+        Canvas { ctx, size in
+            let mid = size.height / 2
+            let step = size.width / CGFloat(max(1, samples.count - 1))
+            let shading = GraphicsContext.Shading.linearGradient(
+                Gradient(colors: [Brew.lens.opacity(0.6), Brew.lens, Brew.caramel, Brew.caramel.opacity(0.6)]),
+                startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0))
+            var base = Path()
+            base.move(to: CGPoint(x: 0, y: mid))
+            base.addLine(to: CGPoint(x: size.width, y: mid))
+            ctx.stroke(base, with: shading, lineWidth: 1.2)
+            var bars = Path()
+            for (i, v) in samples.enumerated() {
+                let a = CGFloat(min(1, v * 7)) * mid * 0.95
+                guard a > 0.5 else { continue }
+                let x = CGFloat(i) * step
+                bars.move(to: CGPoint(x: x, y: mid - a))
+                bars.addLine(to: CGPoint(x: x, y: mid + a))
+            }
+            ctx.addFilter(.shadow(color: Brew.lens.opacity(0.6), radius: 4))
+            ctx.stroke(bars, with: shading, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+        }
+        .accessibilityHidden(true)
+    }
 }
 
 // MARK: - 人物帳
