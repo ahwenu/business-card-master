@@ -49,6 +49,15 @@ final class RecallEngine: ObservableObject {
     private var digest = ""
     private var cardID = UUID()
     private var memoLines: [String] = []
+
+    /// 「はじめまして／お久しぶりです ○○さん」で名刺を出した人との会話を、次の合言葉まで自動で記録する
+    struct Capture: Codable {
+        let personID: UUID
+        var lines: [String] = []
+        var startedAt = Date()
+    }
+    @Published private(set) var capture: Capture? { didSet { persistCapture() } }
+    private static let captureKey = "meishi.autoCapture"
     private var lastTrigger: (UUID, Date)?
     private var waitTimer: Timer?
     private var cancellables = Set<AnyCancellable>()
@@ -66,6 +75,12 @@ final class RecallEngine: ObservableObject {
         nod.onNod = { [weak self] in self?.nodded() }
         nod.onLookBack = { [weak self] in self?.lookedBack() }
         nod.onFlick = { [weak self] f in self?.flicked(f) }
+        // 前回、記録の途中でアプリが終わっていたら、その分を人物帳に残す
+        if let data = UserDefaults.standard.data(forKey: Self.captureKey),
+           let saved = try? JSONDecoder().decode(Capture.self, from: data) {
+            capture = saved
+            Task { await flushCapture() }
+        }
         glass.onConnected = { [weak self] in
             guard let self else { return }
             if let id = self.pendingCard, case .showing(id, let mode) = self.state,
@@ -95,6 +110,7 @@ final class RecallEngine: ObservableObject {
     func stop() {
         lookup?.cancel()
         listener.stop()
+        Task { await flushCapture() }
         UIApplication.shared.isIdleTimerDisabled = false
         state = .idle
         status = "停止中"
@@ -132,6 +148,12 @@ final class RecallEngine: ObservableObject {
             return
         }
         let flat = Self.flatten(text)
+        // 合言葉でない確定した文は、記録中の人との会話として残す
+        let waiting: Bool = { if case .waitingName = state { return true }; return false }()
+        if final, capture != nil, !waiting, Self.findWake(flat) == nil, !ConversationMode.isStartPhrase(text) {
+            let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !line.isEmpty { capture?.lines.append(line) }
+        }
 
         if case .waitingName(let mode) = state {
             // 合言葉のあと、名前だけ遅れて聞こえた
@@ -177,6 +199,7 @@ final class RecallEngine: ObservableObject {
             if let (id, at) = lastTrigger, id == best.person.id, Date().timeIntervalSince(at) < 20 { return }
             lastTrigger = (best.person.id, Date())
             listener.commitNow()
+            beginCapture(best.person.id)
             show(best.person.id, mode: mode)
         } else if mode == .first, autoRegisterFirstMeet, (matches.first?.score ?? 0) < 0.55 {
             listener.commitNow()
@@ -207,6 +230,7 @@ final class RecallEngine: ObservableObject {
             p.lastMet = Date()
             store.upsert(p)
             lastTrigger = (p.id, Date())
+            beginCapture(p.id)
             state = .showing(p.id, mode)
             page = 0
             status = "はじめまして: \(name)さんを登録しました"
@@ -591,6 +615,7 @@ final class RecallEngine: ObservableObject {
         guard page.indices.contains(slot) else { return }
         choice = nil
         lastTrigger = (page[slot], Date())
+        beginCapture(page[slot])
         show(page[slot], mode: c.mode)
     }
 
@@ -685,6 +710,70 @@ final class RecallEngine: ObservableObject {
         state = .recording(id)
         status = "\(p.displayName)さんとの会話をメモ中"
         glass.showRows(["● 会話メモ中", "\(p.displayName)さん", "", "話した内容を Claude が", "要点にまとめて残します", "", "", "ダブルタップ: 終了して保存"])
+    }
+
+    // MARK: 会話の自動記録
+
+    /// 合言葉で名刺を出した人の記録を始める。前の人の記録があれば先に人物帳へ保存する
+    private func beginCapture(_ id: UUID) {
+        if capture?.personID == id { return }
+        let previous = capture
+        capture = Capture(personID: id)
+        if let previous { Task { await saveCapture(previous) } }
+    }
+
+    /// 記録中の会話を人物帳に保存して終える
+    func flushCapture() async {
+        guard let c = capture else { return }
+        capture = nil
+        await saveCapture(c)
+    }
+
+    private func saveCapture(_ c: Capture) async {
+        let transcript = c.lines.joined(separator: "\n")
+        guard transcript.count >= 8, store.person(c.personID) != nil else { return }
+        let summary = await summarizeAndSave(c.personID, transcript: transcript)
+        if let p = store.person(c.personID) {
+            status = "\(p.displayName)さんとの会話を人物帳に残しました" + (summary == nil ? "（要約なし）" : "")
+        }
+    }
+
+    private func persistCapture() {
+        if let capture, let data = try? JSONEncoder().encode(capture) {
+            UserDefaults.standard.set(data, forKey: Self.captureKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.captureKey)
+        }
+    }
+
+    /// 文字起こしを Claude で要約して人物帳に足す。Mac につながらなければ文字起こしのまま残して nil を返す
+    @discardableResult
+    private func summarizeAndSave(_ id: UUID, transcript: String) async -> String? {
+        guard let p = store.person(id) else { return nil }
+        do {
+            let obj = try await bridge.askJSON(
+                "次は \(p.displayName)さんとの会話の文字起こし（自分と相手の声が混ざっている、誤変換あり）。\n" +
+                "人物メモに残す要点を JSON で返して: {\"summary\":\"60字以内の要約\",\"topics\":[\"次に会ったとき使える話題\"],\"facts\":[\"相手について新しく分かった事実\"]}\n\n" + transcript,
+                system: "JSON だけを返す。文字起こしにないことは書かない。", fast: true)
+            let d = obj as? [String: Any] ?? [:]
+            let summary = d["summary"] as? String ?? transcript.prefix(60).description
+            let topics = d["topics"] as? [String] ?? []
+            let facts = d["facts"] as? [String] ?? []
+            store.update(id) { person in
+                person.memos.append(ConversationMemo(date: Date(), summary: summary))
+                for t in topics where !person.topics.contains(t) { person.topics.append(t) }
+                if !facts.isEmpty { person.notes += (person.notes.isEmpty ? "" : "\n") + facts.joined(separator: "\n") }
+                person.lastMet = Date()
+                person.briefAt = nil
+            }
+            return summary
+        } catch {
+            store.update(id) {
+                $0.memos.append(ConversationMemo(date: Date(), summary: String(transcript.prefix(300))))
+                $0.lastMet = Date()
+            }
+            return nil
+        }
     }
 
     func finishMemo(_ id: UUID) async {

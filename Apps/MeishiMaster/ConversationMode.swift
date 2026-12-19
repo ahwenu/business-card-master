@@ -931,6 +931,7 @@ struct GlassOperationsSheet: View {
                 }
                 Section("合言葉") {
                     Text("「お久しぶりです ○○さん」「はじめまして ○○さん」で相手の名刺を出します。")
+                    Text("そのあとの会話は、次の合言葉を言うまで自動で記録し、Claude が要約してその人の人物帳に残します。待ち受けを止めたときも保存します。")
                 }
             }
             .navigationTitle("グラスでの操作")

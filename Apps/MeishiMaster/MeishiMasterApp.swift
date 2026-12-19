@@ -194,6 +194,18 @@ private struct LiveContent: View {
             if let e = listener.error ?? conversation.error {
                 Text(e).font(.caption).foregroundStyle(.red).lineLimit(2)
             }
+            if let cap = engine.capture, let p = engine.store.person(cap.personID) {
+                HStack(spacing: 8) {
+                    Image(systemName: "record.circle").foregroundStyle(.red)
+                    Text("\(p.displayName)さんとの会話を記録中（\(cap.lines.count)文）")
+                        .font(.caption.weight(.semibold)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button("保存して終える") { Task { await engine.flushCapture() } }
+                        .font(.caption.weight(.semibold)).foregroundStyle(Brew.caramel)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(Color.red.opacity(0.1), in: Capsule())
+            }
             Divider().opacity(0.5)
             ScrollViewReader { proxy in
                 ScrollView {
