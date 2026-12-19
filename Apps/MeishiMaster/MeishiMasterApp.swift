@@ -447,9 +447,18 @@ struct PeopleListView: View {
     @State private var editing: Person?
     @State private var importing = false
     @State private var query = ""
+    /// 目のマークに斜線（true）のときは、決まった人だけを表示する
+    @AppStorage("meishi.people.limited") private var limited = false
+
+    /// 目のマークに斜線のときも表示する人（X のアカウント名）
+    static let alwaysShown: Set<String> = ["ahwenu"]
+
+    private var visiblePeople: [Person] {
+        limited ? store.people.filter { Self.alwaysShown.contains($0.x.lowercased()) } : store.people
+    }
 
     var filtered: [Person] {
-        query.isEmpty ? store.people : store.people.filter { p in
+        query.isEmpty ? visiblePeople : visiblePeople.filter { p in
             p.callNames.contains { $0.localizedCaseInsensitiveContains(query) } || p.org.localizedCaseInsensitiveContains(query)
         }
     }
@@ -489,8 +498,12 @@ struct PeopleListView: View {
                 }
             }
             .searchable(text: $query, prompt: "名前・会社で検索")
-            .navigationTitle("人物帳 \(store.people.count)人")
+            .navigationTitle("人物帳 \(visiblePeople.count)人")
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(limited ? "全員を表示する" : "3人だけ表示する",
+                           systemImage: limited ? "eye.slash" : "eye") { limited.toggle() }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("1人追加", systemImage: "person.badge.plus") { editing = Person(name: "") }
