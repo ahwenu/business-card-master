@@ -6,8 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/jig-SABERA/sabera-sdk-samples",
       "state" : {
-        "revision" : "2bc39ae0788010243a09e9e5c56ae298ca0d1f8c",
-        "version" : "1.2.1"
+        "revision" : "c0ec38f1eba2c85d6d158b37d27f689e84665b7f",
+        "version" : "1.3.1"
       }
     }
   ],

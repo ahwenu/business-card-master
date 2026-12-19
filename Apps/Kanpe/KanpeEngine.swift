@@ -52,6 +52,10 @@ final class KanpeEngine: ObservableObject {
         listener.silenceSeconds = 1.2
         listener.onPartial = { [weak self] t in self?.partial(t) }
         listener.onCommit = { [weak self] t in self?.commit(t) }
+        glass.onConnected = { [weak self] in
+            guard let self, self.running else { return }
+            self.render()
+        }
         glass.gestures.sink { [weak self] g in self?.gesture(g) }.store(in: &cancellables)
     }
 

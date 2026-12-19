@@ -27,6 +27,12 @@ final class Listener: ObservableObject {
     private let phoneMic = PhoneMic()
     private let glass = Glass.shared
 
+    /// 聞き取りのヒント（人物帳の名前・読み・辞書の言葉）
+    var hints: [String] {
+        get { speech.hints }
+        set { speech.hints = newValue }
+    }
+
     var silenceSeconds: TimeInterval {
         get { speech.silenceSeconds }
         set { speech.silenceSeconds = newValue }

@@ -22,6 +22,8 @@ final class SpeechStream {
     private let box = Box()
     /// 無音がこの秒数続いたら 1 文として確定する
     var silenceSeconds: TimeInterval = 1.4
+    /// 聞き取りのヒントにする言葉（人の名前・読みなど）。次の区切りから効く
+    var hints: [String] = []
     /// 端末内認識がエラーで動かなかったら、通信での認識に切り替える
     private var requireOnDevice = true
     private var heardSinceBegin = false
@@ -87,6 +89,7 @@ final class SpeechStream {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
+        request.contextualStrings = Array(hints.prefix(100))
         request.requiresOnDeviceRecognition = requireOnDevice && recognizer.supportsOnDeviceRecognition
         heardSinceBegin = false
         print("[Speech] begin onDevice=\(request.requiresOnDeviceRecognition) supportsOnDevice=\(recognizer.supportsOnDeviceRecognition)")

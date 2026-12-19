@@ -4,3 +4,4 @@ Core/BridgeDefaults.swift
 build/
 *.xcodeproj/xcuserdata/
 .DS_Store
+bridge/openai_key

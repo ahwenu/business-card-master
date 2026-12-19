@@ -15,7 +15,15 @@ iPhone の 4 アプリから HTTP で呼ばれ、Mac の Claude Code（claude -p
   POST /cc/decision    {id, decision:"allow"|"deny"}
   POST /cc/run         {project, prompt}                          -> {job}
   GET  /cc/projects                                              -> {projects:[...]}
+  POST /realtime/session {}                                       -> {value, model, expires_at}  OpenAI Realtime の短期キー
+  POST /x/search       {query, limit?}                            -> {posts:[...]}
+  POST /x/account      {handle}  @名・URL 可                        -> {handle, name, bio, ..., posts:[...]}
 """
+import timeline
+import xsearch
+import xaccount
+import urllib.error
+import urllib.request
 import json
 import os
 import shlex
@@ -48,7 +56,7 @@ def log(*args):
 
 # ---------------------------------------------------------------- Claude
 
-class ClaudeError(Exception):
+class ClaudeError(RuntimeError):
     pass
 
 
@@ -164,6 +172,46 @@ def x_recent(handle):
         except ClaudeError as e:
             log("x web fallback failed:", e)
     return "", "none"
+
+
+# ---------------------------------------------------------------- OpenAI Realtime（おしゃべりAI）
+
+def openai_key():
+    """bridge/openai_key（set-openai-key.sh で保存）か環境変数 OPENAI_API_KEY"""
+    path = os.path.join(HERE, "openai_key")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            key = f.read().strip()
+        if key:
+            return key
+    return os.environ.get("OPENAI_API_KEY", "").strip()
+
+
+def realtime_session():
+    """iPhone が OpenAI Realtime に直接つなぐための短期キー（約10分）を発行する。本物のキーは Mac から出さない。"""
+    key = openai_key()
+    if not key:
+        raise ClaudeError("Mac に OpenAI の API キーがありません。ターミナルで bridge/set-openai-key.sh を実行してください。")
+    model = CONFIG.get("openai_realtime_model", "gpt-realtime")
+    body = json.dumps({"expires_after": {"anchor": "created_at", "seconds": 600},
+                       "session": {"type": "realtime", "model": model}}).encode()
+    req = urllib.request.Request("https://api.openai.com/v1/realtime/client_secrets", data=body, method="POST",
+                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as res:
+            data = json.loads(res.read())
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")[:300]
+        log("realtime client_secrets", e.code, detail)
+        if e.code == 401:
+            raise ClaudeError("OpenAI の API キーが無効です。bridge/set-openai-key.sh で入れ直してください。")
+        raise ClaudeError(f"OpenAI が短期キーを発行しませんでした（{e.code}）")
+    except OSError as e:
+        raise ClaudeError(f"OpenAI につながりません: {e}")
+    value = data.get("value") or (data.get("client_secret") or {}).get("value")
+    if not value:
+        raise ClaudeError("OpenAI の短期キーが空でした")
+    return {"value": value, "model": model, "expires_at": data.get("expires_at")}
 
 
 # ---------------------------------------------------------------- Claude Code 見守り
@@ -378,6 +426,22 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/vision":
                 text = run_claude_image(data.get("png", ""), data.get("prompt", ""), data.get("system"))
                 return self.reply(200, {"text": text})
+            if url.path == "/x/interests":
+                return self.reply(200, timeline.summarize(data.get("handle", ""), run_claude))
+            if url.path == "/realtime/session":
+                return self.reply(200, realtime_session())
+            if url.path == "/x/search":
+                try:
+                    posts = xsearch.search(data.get("query", ""), int(data.get("limit") or 8))
+                except (OSError, ValueError, KeyError) as e:
+                    log("x search failed:", e)
+                    return self.reply(502, {"error": "X の検索に失敗しました"})
+                return self.reply(200, {"posts": posts})
+            if url.path == "/x/account":
+                try:
+                    return self.reply(200, xaccount.lookup(data.get("handle", "")))
+                except xaccount.XAccountError as e:
+                    return self.reply(404, {"error": str(e)})
             if url.path == "/x/recent":
                 text, source = x_recent(data.get("handle", ""))
                 return self.reply(200, {"text": text, "source": source})
@@ -405,6 +469,7 @@ def main():
     server.daemon_threads = True
     log(f"SABERA ブリッジ起動: port {port}  claude={CLAUDE}")
     x = CONFIG.get("x_command") or []
+    log("OpenAI Realtime:", "キーあり" if openai_key() else "キーなし（bridge/set-openai-key.sh）")
     log("X ツール:", shlex.join(x) if x and shutil.which(x[0]) else "なし（ウェブ検索で代用）")
     server.serve_forever()
 

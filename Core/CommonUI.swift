@@ -62,16 +62,24 @@ struct LensMirror: View {
                 if glass.mirror.isEmpty && glass.mirrorImage == nil {
                     Text(placeholder).foregroundStyle(.gray)
                 }
-                ForEach(Array(glass.mirror.enumerated()), id: \.offset) { _, row in
+                ForEach(Array(glass.mirror.enumerated()), id: \.offset) { index, row in
                     Text(row.isEmpty ? " " : row)
                         .font(.system(size: 15, weight: .medium, design: .rounded))
                         .foregroundStyle(Brew.lens)
                         .lineLimit(1)
+                        .padding(.trailing, glass.hasPortrait(at: index) ? 48 : 0)
                 }
             }
             .padding(12)
         }
         .aspectRatio(576.0 / 360.0, contentMode: .fit)
+        .overlay(alignment: .topTrailing) {
+            if let portrait = glass.portrait {
+                Image(portrait, scale: 1, label: Text("Xのプロフィール画像"))
+                    .resizable().scaledToFit().frame(width: 40, height: 40).padding(10)
+                    .offset(y: CGFloat(glass.portraitRow) * 20)
+            }
+        }
         .accessibilityLabel("グラスの表示")
     }
 }

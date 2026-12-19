@@ -27,13 +27,28 @@ struct Person: Codable, Identifiable, Hashable {
     /// Claude が作ったグラス用の要約（キャッシュ）
     var brief: [String] = []
     var briefAt: Date?
+    struct XProfile: Codable, Hashable {
+        let name: String
+        let bio: String
+        var png: Data?
+        var imageDate: Date?
+    }
+    var xProfile: XProfile?
+    /// X 以外の顔写真（connpass などのアイコン）。PNG/JPEG
+    var photo: Data?
     var xDigest: String = ""
+    var xDigestAt: Date?
+    var hasFreshSummary: Bool {
+        guard let date = xDigestAt, !xDigest.isEmpty else { return false }
+        return (0..<86_400).contains(Date().timeIntervalSince(date))
+    }
 
     var displayName: String { name.isEmpty ? "（名前なし）" : name }
 
     /// 照合に使う呼び名すべて
     var callNames: [String] {
         var out = [name, reading] + aliases
+        if let profile = xProfile { out += [profile.name, x] }
         // 姓だけ・名だけでも呼ばれる
         for part in name.split(whereSeparator: { $0 == " " || $0 == "　" }) { out.append(String(part)) }
         for part in reading.split(whereSeparator: { $0 == " " || $0 == "　" }) { out.append(String(part)) }
@@ -93,7 +108,69 @@ final class PeopleStore: ObservableObject {
         } else {
             people = Self.samples
         }
+        importPending()
     }
+
+    /// Documents/people-import.json があれば人物帳に足す（Mac から devicectl で置く）。同じ人（X か名前が同じ）は書き足す。
+    func importPending() {
+        let file = URL.documentsDirectory.appending(path: "people-import.json")
+        guard let data = try? Data(contentsOf: file),
+              let incoming = try? JSONDecoder.iso.decode([Person].self, from: data) else { return }
+        var list = people
+        for new in incoming {
+            if let i = list.firstIndex(where: { (!new.x.isEmpty && $0.x.lowercased() == new.x.lowercased()) || $0.name == new.name }) {
+                var p = list[i]
+                if p.x.isEmpty { p.x = new.x }
+                if p.met.isEmpty { p.met = new.met }
+                if p.reading.isEmpty { p.reading = new.reading }
+                for a in new.aliases where !p.aliases.contains(a) && a != p.name { p.aliases.append(a) }
+                for t in new.topics where !p.topics.contains(t) { p.topics.append(t) }
+                for line in new.notes.split(separator: "\n").map(String.init) where !p.notes.contains(line) {
+                    p.notes += (p.notes.isEmpty ? "" : "\n") + line
+                }
+                if new.xProfile?.png != nil || p.xProfile == nil { p.xProfile = new.xProfile ?? p.xProfile }
+                if !new.xDigest.isEmpty { p.xDigest = new.xDigest; p.xDigestAt = new.xDigestAt }
+                if new.photo != nil { p.photo = new.photo }
+                list[i] = p
+            } else {
+                list.append(new)
+            }
+        }
+        people = list
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    #if DEBUG
+    func registerFamitsu() {
+        let file = URL.documentsDirectory.appending(path: "famitsu-public-profile.json")
+        let imported = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder.iso.decode(Person.self, from: $0) }
+        if let old = people.first(where: { $0.x.lowercased() == "famitsu" }) {
+            if old.name == "動作検証", old.org == "名刺テスト" {
+                update(old.id) {
+                    $0.name = "ファミ通.com"
+                    $0.org = "ゲーム情報サイト"
+                    $0.reading = "ふぁみつう"
+                    $0.aliases = ["ファミ通"]
+                }
+            }
+        } else {
+            upsert(Person(name: "ファミ通.com", reading: "ふぁみつう", aliases: ["ファミ通"],
+                          org: "ゲーム情報サイト", x: "famitsu"))
+        }
+        guard let imported, imported.x == "famitsu", let profile = imported.xProfile,
+              let id = people.first(where: { $0.x.lowercased() == "famitsu" })?.id else { return }
+        update(id) {
+            if ($0.xProfile?.imageDate ?? .distantPast) < (profile.imageDate ?? .distantPast) {
+                $0.xProfile = profile
+            }
+            if ($0.xDigestAt ?? .distantPast) < (imported.xDigestAt ?? .distantPast) {
+                $0.xDigestAt = imported.xDigestAt
+                $0.xDigest = imported.xDigest
+            }
+        }
+        try? FileManager.default.removeItem(at: file)
+    }
+    #endif
 
     private func save() {
         if let data = try? JSONEncoder.iso.encode(people) {
@@ -102,7 +179,22 @@ final class PeopleStore: ObservableObject {
     }
 
     func upsert(_ p: Person) {
-        if let i = people.firstIndex(where: { $0.id == p.id }) { people[i] = p } else { people.insert(p, at: 0) }
+        if let i = people.firstIndex(where: { $0.id == p.id }) {
+            var updated = p
+            if people[i].x != p.x {
+                updated.xProfile = nil
+                updated.xDigest = ""
+                updated.xDigestAt = nil
+                updated.brief = []
+                updated.briefAt = nil
+            }
+            if people[i].x == p.x {
+                updated.xProfile = people[i].xProfile
+                updated.xDigest = people[i].xDigest
+                updated.xDigestAt = people[i].xDigestAt
+            }
+            people[i] = updated
+        } else { people.insert(p, at: 0) }
     }
 
     func person(_ id: UUID) -> Person? { people.first { $0.id == id } }

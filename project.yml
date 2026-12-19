@@ -13,18 +13,18 @@ settings:
 packages:
   SaberaAppSDK:
     url: https://github.com/jig-SABERA/sabera-sdk-samples
-    exactVersion: 1.2.1
+    exactVersion: 1.3.1
 targets:
-  Ohisashi:
+  MeishiMaster:
     type: application
     platform: iOS
     sources:
       - path: Core
-      - path: Apps/Ohisashi
+      - path: Apps/MeishiMaster
     info:
-      path: Apps/Ohisashi/Info.plist
+      path: Apps/MeishiMaster/Info.plist
       properties:
-        CFBundleDisplayName: おひさし
+        CFBundleDisplayName: 名刺マスター
         CFBundleShortVersionString: "1.0.0"
         CFBundleVersion: "1"
         NSHumanReadableCopyright: "2026 AHWENU'S COFFEE"
@@ -52,6 +52,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ahwenu.sabera.ohisashi
+        CODE_SIGN_ENTITLEMENTS: Apps/MeishiMaster/MeishiMaster.entitlements
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) PETDECK_CLOUD"
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   Kanpe:

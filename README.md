@@ -1,12 +1,12 @@
 # SABERA ハック 9 本（SABERA 1 DAY HACKATHON 2026-12-19 向け）
 
-SABERA App SDK 1.2.1（iOS / SwiftUI）。1 つの Xcode プロジェクトに 9 つのアプリがあり、`Core/` を共有する。
+SABERA App SDK 1.3.1（iOS / SwiftUI）。1 つの Xcode プロジェクトに 9 つのアプリがあり、`Core/` を共有する。
 AI は Mac の Claude Code（`claude -p`）を `bridge/server.py` 経由で使う。あとで Claude API にするときは
 `bridge/server.py` の `run_claude()` だけ差し替える。
 
 | アプリ | 中身 | AI |
 |---|---|---|
-| **おひさし**（Ohisashi） | 「お久しぶりです ○○さん」「はじめまして ○○さん」を聞き取り、人物帳から探してレンズに出す。X の最近の投稿も混ぜた要約。ダブルタップで会話メモ → Claude が要点を人物帳に追記 | 要約・会話メモ・メモ取り込み |
+| **名刺マスター**（MeishiMaster、旧おひさし） | 「お久しぶりです ○○さん」「はじめまして ○○さん」を聞き取り、人物帳から探してレンズに出す。X の最近の投稿も混ぜた要約。ダブルタップで会話メモ → Claude が要点を人物帳に追記 | 要約・会話メモ・メモ取り込み |
 | **カンペAI**（Kanpe） | 発表原稿を話した言葉で自動送り＋残り時間とペース。質疑では質問を聞き取り、資料から答えの要点を 3 つ出す | 質疑の回答ヒント |
 | **グラスコード**（GlanceCode） | Mac の Claude Code の許可待ちをレンズに出し、ダブルタップで許可・長押しで拒否。完了報告を 3 行に要約。声で新しい指示も出せる | 作業の要約・指示の実行 |
 | **くびふりラン**（Unazuki） | 首を左右に振ってカップを動かし、落ちてくる珈琲豆を受け止める IMU ゲーム（体験会向け） | なし |
@@ -21,6 +21,17 @@ AI は Mac の Claude Code（`claude -p`）を `bridge/server.py` 経由で使�
 | **空気メーター**（Kuuki） | 自分の話す割合（声の大きさで自分／相手を推定）、沈黙、「今どうぞ」、Claude が読む雰囲気・盛り上がり・緊張・次の一手 | 空気読み |
 | **しったか**（Shittaka） | 自分が知らなさそうな言葉だけを拾い、一言の意味と「分かっている風の相づち」を出す | 用語の抽出と解説 |
 
+### 名刺マスターの会話モード（2026-12-19 追加）
+
+OpenAI Realtime API で AI と声でリアルタイムに会話する。「会話モード」と言うか、会話タブのボタンで始め、「会話モード終了」・グラス長押しで終える。
+AI の答えはストリーミングでレンズと iPhone の画面に流れ、声でも返す（設定で切替）。AI は関数呼び出しで、人物帳を調べる・名刺を出す・登録する・メモを足す・X を検索する（Mac の `/x/search`、Yahoo!リアルタイム検索）を実行する。
+名刺と長い答えのページは、グラスのタップか「顎を引いて戻す」（IMU）で送る。
+API キーは Mac にだけ置き、ブリッジ（`/realtime/session`）が 10 分有効の短期キーを iPhone に渡す。モデルは `bridge/config.json` の `openai_realtime_model`（既定 `gpt-realtime`）。
+
+```bash
+bridge/set-openai-key.sh       # OpenAI の API キーを入力（bridge/openai_key に保存、git に入れない）
+```
+
 ## 準備（Mac）
 
 ```bash
@@ -31,8 +42,7 @@ bridge/install-hooks.sh <プロジェクト>   # グラスコード用。その�
 ```
 
 - `bridge/config.json` の `projects` にグラスコードから指示を出せるフォルダを書く。
-- X: `x_command` に非公式の X 閲覧ツールのコマンドを書く（既定は `bird user-tweets {handle} -n 8`）。
-  ツールが無いときは Claude のウェブ検索で代用する。
+- おひさしの人物帳には X のユーザー名を登録する。アプリ起動・復帰時と人物帳への登録・X ユーザー名変更時に Mac の `/x/interests` が FxEmbed と Yahoo!リアルタイム検索から公開投稿を取得し、本人の本文を重複なく新しい順に最大50件使う。公開検索の範囲での集計で、全投稿の網羅は保証されない。明記された好みや頻出語を抽出し、材料が乏しければ既存の Claude Code に本文を渡して要約を試す。Claude の要約だけを人物帳に保存し、24時間経過後に再取得する。名刺表示の約5秒後に保存済みの話題へ切り替わる。更新できない場合は前回分と明示し、初回の先読みが未完了なら取得を待つ。タップで名刺に戻る。
 - 会場 Wi-Fi で端末どうしが通れないときは、iPhone のインターネット共有に Mac をつなぎ、アプリの設定で URL を
   `http://<Mac の IP>:8787` にする。
 
@@ -40,11 +50,11 @@ bridge/install-hooks.sh <プロジェクト>   # グラスコード用。その�
 
 ```bash
 xcodegen generate
-xcodebuild -project SaberaHack.xcodeproj -scheme Ohisashi -destination 'generic/platform=iOS' \
+xcodebuild -project SaberaHack.xcodeproj -scheme MeishiMaster -destination 'generic/platform=iOS' \
   -derivedDataPath build -clonedSourcePackagesDirPath build/SourcePackages -allowProvisioningUpdates build
 ```
 
-複数のアプリでグラスを使うときは、使い終わったアプリで「ほかのアプリに譲る」（`pauseConnection`）を押してから次を開く。
+バックグラウンド移行時に接続を自動で譲り、アプリに戻ると再開を試みる。手動の「ほかのアプリに譲る」は自動再開しない。初回は iOS の Bluetooth 設定で各アプリにグラスへのアクセスを許可する。画面ロックでも接続が一時停止する場合がある。
 
 ## 実機で確かめること（未検証）
 

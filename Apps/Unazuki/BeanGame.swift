@@ -47,8 +47,10 @@ final class BeanGame: ObservableObject {
         glass.pose.sink { [weak self] p in self?.pose(p) }.store(in: &cancellables)
         glass.gestures.sink { [weak self] g in self?.gesture(g) }.store(in: &cancellables)
         glass.onConnected = { [weak self] in
-            self?.glass.startImu()
-            self?.render()
+            guard let self else { return }
+            self.glass.startImu()
+            if self.phase == .playing { self.prepareCanvas() }
+            self.render()
         }
     }
 
@@ -78,12 +80,17 @@ final class BeanGame: ObservableObject {
         remaining = Self.roundSeconds
         startedAt = Date()
         phase = .playing
-        glass.showRows(["豆 0"] + Self.textField(drops: [], lane: 1).map { smooth ? "" : $0 })
+        prepareCanvas()
+        scheduleTick()
+    }
+
+    private func prepareCanvas() {
+        animating = false
+        glass.showRows(["豆 \(score)"] + Self.textField(drops: drops, lane: lane).map { smooth ? "" : $0 })
         if smooth, let cm = glass.commandManager, glass.isConnected {
             cm.startCanvasAnimation(x: Int32((576 - Self.frameW) / 2), y: 96, width: Int32(Self.frameW), height: Int32(Self.frameH), intervalMs: 150)
             animating = true
         }
-        scheduleTick()
     }
 
     private func scheduleTick() {

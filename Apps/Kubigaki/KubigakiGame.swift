@@ -233,6 +233,9 @@ final class KubigakiGame: ObservableObject {
                             "タップ: ペン上げ下げ / ダブル: 完成", "タップでスタート  得点 \(score)"])
         case .result:
             if let r = rounds.first { showResult(r) }
+        case .drawing:
+            glass.showRows(["お題: \(theme)", ""])
+            sendPicture()
         default: break
         }
     }

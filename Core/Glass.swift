@@ -32,9 +32,19 @@ final class Glass: ObservableObject {
     @Published var lastError: String?
     @Published private(set) var micOn = false
     @Published private(set) var lastGesture: String?
+    /// グラスのバッテリー残量（0〜100）。未取得・切断中は nil
+    @Published private(set) var battery: Int?
+    /// 充電中か。未取得・切断中は nil
+    @Published private(set) var charging: Bool?
+    private var batteryTimer: Timer?
     /// グラスに今出している文字（iPhone の画面でも同じものを見せる。発表時のミラー用）
     @Published private(set) var mirror: [String] = []
     /// グラスに今出している絵（ゲーム用）
+    @Published private(set) var portrait: CGImage?
+    private(set) var portraitRow = 0
+    func hasPortrait(at index: Int) -> Bool {
+        portrait != nil && (portraitRow...portraitRow + 1).contains(index)
+    }
     @Published var mirrorImage: CGImage?
 
     let gestures = PassthroughSubject<GlassGesture, Never>()
@@ -46,6 +56,8 @@ final class Glass: ObservableObject {
     private var client: GlassClient?
     private let manager = GlassManager.companion.shared
     private let context = IOSPlatformContext()
+    private var connectionGeneration = 0
+    private var listeningDevice: String?
     private var observers: [FlowObserver] = []
     private var connectionObserver: FlowObserver?
     private var pausedObserver: FlowObserver?
@@ -66,7 +78,55 @@ final class Glass: ObservableObject {
         _ = Glass.shared
     }
 
+    private var lifecycle = Set<AnyCancellable>()
+    private var yielding = false
+    private var autoResume: Bool {
+        get { UserDefaults.standard.bool(forKey: "sabera.autoResume") }
+        set { UserDefaults.standard.set(newValue, forKey: "sabera.autoResume") }
+    }
+
+    private func watchAppSwitches() {
+        let center = NotificationCenter.default
+        center.publisher(for: UIApplication.didEnterBackgroundNotification)
+            .sink { [weak self] _ in self?.yieldConnection() }.store(in: &lifecycle)
+        center.publisher(for: UIApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in self?.restoreConnection() }.store(in: &lifecycle)
+    }
+
+    private func yieldConnection() {
+        guard let client, isConnected, !yielding else { return }
+        yielding = true
+        autoResume = true
+        let task = UIApplication.shared.beginBackgroundTask(withName: "SABERA handoff")
+        manager.pauseConnection(glassClient: client) { [weak self] ok, error in
+            Task { @MainActor in
+                defer { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
+                guard let self else { return }
+                self.yielding = false
+                guard ok?.boolValue == true else {
+                    self.autoResume = false
+                    self.lastError = error?.localizedDescription ?? "グラスの接続を譲れませんでした"
+                    return
+                }
+                self.restoreConnection()
+            }
+        }
+    }
+
+    private func restoreConnection() {
+        guard autoResume, !yielding, UIApplication.shared.applicationState == .active else { return }
+        autoResume = false
+        manager.resumeConnection { [weak self] ok, error in
+            Task { @MainActor in
+                if ok?.boolValue != true {
+                    self?.lastError = error?.localizedDescription ?? "接続を再開できません。Bluetooth 設定でこのアプリのアクセスを確認してください。"
+                }
+            }
+        }
+    }
+
     private init() {
+        watchAppSwitches()
         let c = FlowObserver(onValue: { [weak self] value in
             Task { @MainActor in self?.update(client: value as? GlassClient) }
         }, onError: { [weak self] e in Task { @MainActor in self?.lastError = e.localizedDescription } })
@@ -82,6 +142,22 @@ final class Glass: ObservableObject {
 
     // MARK: 接続
 
+    var hasRegisteredGlass: Bool { manager.lastConnectedDevice != nil }
+    var connecting: Bool { (manager.isConnecting.value_ as? KotlinBoolean)?.boolValue == true }
+
+    func connectForCard() {
+        guard !isConnected, !isSelecting, !connecting else { return }
+        if isPaused { resume(); return }
+        guard let last = manager.lastConnectedDevice else { connect(); return }
+        lastError = nil
+        manager.connect(glassClient: last) { [weak self] error in
+            Task { @MainActor in
+                guard let self, !self.isConnected else { return }
+                if let error { self.lastError = error.localizedDescription }
+            }
+        }
+    }
+
     func connect() {
         if isPaused { resume(); return }
         guard !isSelecting else { return }
@@ -96,12 +172,15 @@ final class Glass: ObservableObject {
     }
 
     func disconnect() {
+        autoResume = false
+        stopMic(); stopImu()
         guard let client else { return }
         manager.disconnect(glassClient: client) { _ in }
     }
 
     /// 別のアプリに接続を譲る（ペアリングは残る）
     func pause() {
+        autoResume = false
         guard let client else { return }
         stopMic(); stopImu()
         manager.pauseConnection(glassClient: client) { _, error in
@@ -116,18 +195,54 @@ final class Glass: ObservableObject {
     }
 
     private func update(client newClient: GlassClient?) {
+        connectionGeneration += 1
         observers.forEach { $0.cancel() }
         observers.removeAll()
         client = newClient
         commandManager = newClient?.createCommandManager()
-        isConnected = newClient != nil
+        isConnected = false
         deviceName = newClient?.deviceName ?? "未接続"
         micOn = false
+        battery = nil
+        charging = nil
         guard let cm = commandManager else { return }
+
+        watch(cm.batteryLevel) { [weak self] v in
+            self?.battery = (v as? KotlinInt)?.intValue
+        }
+        watch(cm.charging) { [weak self] v in
+            self?.charging = (v as? KotlinBoolean)?.boolValue
+        }
 
         watch(cm.connected) { [weak self] v in
             guard let flag = (v as? KotlinBoolean)?.boolValue else { return }
-            self?.isConnected = flag
+            guard let self, self.isConnected != flag else { return }
+            self.isConnected = flag
+            guard flag else {
+                self.micOn = false
+                self.battery = nil
+                self.charging = nil
+                self.batteryTimer?.invalidate()
+                return
+            }
+            self.commandManager?.syncTime()
+            self.commandManager?.requestSystemStatus()
+            // 残量は 1 分ごとに取り直す
+            self.batteryTimer?.invalidate()
+            self.batteryTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.isConnected else { return }
+                    self.commandManager?.requestSystemStatus()
+                }
+            }
+            if let id = self.listeningDevice {
+                if id == self.client?.deviceIdentifier, self.onMicBuffer != nil {
+                    self.startMic()
+                } else {
+                    self.listeningDevice = nil
+                }
+            }
+            self.onConnected?()
         }
         watch(cm.gestureEvents) { [weak self] v in
             guard let g = v as? GestureType else { return }
@@ -145,6 +260,7 @@ final class Glass: ObservableObject {
         }
         watch(cm.micAudio) { [weak self] v in
             guard let bytes = v as? KotlinByteArray, let buf = Self.pcmBuffer(bytes.toData()) else { return }
+            guard self?.micOn == true else { return }
             self?.onMicBuffer?(buf)
         }
         watch(cm.imuData) { [weak self] v in
@@ -154,12 +270,16 @@ final class Glass: ObservableObject {
             self?.pose.send(HeadPose(pitch: Double(d.pitchDegrees), yaw: Double(d.yawDegrees), time: d.timestampMs,
                                      spin: spin, accel: sqrt(ax * ax + ay * ay + az * az)))
         }
-        cm.syncTime()
-        onConnected?()
     }
 
     private func watch(_ flow: Kotlinx_coroutines_coreFlow, _ body: @escaping @MainActor (Any?) -> Void) {
-        let o = FlowObserver(onValue: { v in Task { @MainActor in body(v) } })
+        let generation = connectionGeneration
+        let o = FlowObserver(onValue: { [weak self] v in
+            Task { @MainActor in
+                guard self?.connectionGeneration == generation else { return }
+                body(v)
+            }
+        })
         observers.append(o)
         o.collect(flow)
     }
@@ -168,11 +288,13 @@ final class Glass: ObservableObject {
 
     func startMic() {
         guard let cm = commandManager, isConnected else { return }
+        listeningDevice = client?.deviceIdentifier
         cm.startMicStreaming()
         micOn = true
     }
 
     func stopMic() {
+        listeningDevice = nil
         guard micOn else { return }
         commandManager?.stopMicStreaming()
         micOn = false
@@ -196,20 +318,35 @@ final class Glass: ObservableObject {
     // MARK: 表示
 
     /// 1 行の高さ（px）。グラスの文字は 1 行あたり全角で約 17 文字。
+    // Optional app-specific layout. Other apps retain the fixed canvas.
+    var renderRows: (() -> Void)?
     static let rowHeight = 44
     static let columns = 16.5
     static let maxRows = 8
 
     /// キャンバスに行を並べて出す。1 回の送信に入る量に限りがあるので、1 行ずつ送る。
-    func showRows(_ rows: [String], startY: Int = 0) {
+    func showRows(_ rows: [String], startY: Int = 0, portrait: CGImage? = nil) {
+        if self.portrait != nil && isConnected { commandManager?.removeCanvasImage(id: 0) }
+        // 長い氏名・所属のときは文字を優先し、写真と重ねない。
+        // 6行目の状態更新と最下段の操作案内には重ねない。
+        let slot = portrait == nil ? nil : (0...4).first { row in
+            rows.dropFirst(row).prefix(2).allSatisfy { $0.reduce(0.0) { $0 + Self.width($1) } <= 13.5 }
+        }
+        portraitRow = slot ?? 0
+        self.portrait = slot == nil ? nil : portrait
         let fitted = rows.prefix(Self.maxRows).map { Self.clip($0, columns: Self.columns) }
         mirror = Array(fitted)
+        if let renderRows { renderRows(); return }
         guard let cm = commandManager, isConnected else { return }
         for (i, row) in fitted.enumerated() {
             let el = CommandManagerCanvasElement(id: Int32(i), x: 8, y: Int32(startY + i * Self.rowHeight),
-                                                 width: 560, height: Int32(Self.rowHeight - 2),
+                                                 width: hasPortrait(at: i) ? 464 : 560, height: Int32(Self.rowHeight - 2),
                                                  text: Self.clipBytes(row, 160))
             if i == 0 { cm.sendCanvas(elements: [el]) } else { cm.sendCanvasElements(elements: [el]) }
+        }
+        if let photo = self.portrait {
+            cm.sendCanvasImage(id: 0, x: Int32(568 - photo.width), y: Int32(startY + portraitRow * Self.rowHeight + 4),
+                               width: Int32(photo.width), height: Int32(photo.height), grayscale: Pixels.gray(photo))
         }
     }
 
@@ -218,6 +355,7 @@ final class Glass: ObservableObject {
         let clipped = Self.clip(text, columns: Self.columns)
         while mirror.count <= index { mirror.append("") }
         mirror[index] = clipped
+        if let renderRows { renderRows(); return }
         guard let cm = commandManager, isConnected else { return }
         let el = CommandManagerCanvasElement(id: Int32(index), x: 8, y: Int32(index * Self.rowHeight),
                                              width: 560, height: Int32(Self.rowHeight - 2),
@@ -246,15 +384,16 @@ final class Glass: ObservableObject {
 
     /// 長文用。グラスの汎用テキスト画面に出す（分割送信は SDK が行う）。
     func showLongText(_ text: String) {
+        portrait = nil
         mirror = Self.wrap(text, columns: Self.columns)
         guard let cm = commandManager, isConnected else { return }
         cm.enterEmptyScreenPage()
         cm.sendEmptyScreenContent(content: text)
     }
 
-    func clear() { mirror = []; commandManager?.clearCanvas() }
-    func close() { mirror = []; commandManager?.closeCanvas() }
-    func home() { mirror = []; commandManager?.enterHomePage() }
+    func clear() { portrait = nil; mirror = []; commandManager?.clearCanvas() }
+    func close() { portrait = nil; mirror = []; commandManager?.closeCanvas() }
+    func home() { portrait = nil; mirror = []; commandManager?.enterHomePage() }
 
     // MARK: 文字の幅
 
